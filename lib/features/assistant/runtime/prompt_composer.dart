@@ -1,5 +1,5 @@
-/// 系统提示怎么拼:规则(按模式挑段,工具约定挂在 role 后面)→ 出图格式 → 工具清单 →
-/// 各工具按选项补的说明 → 用户的前置提示词。
+/// 系统提示怎么拼:用户的前置提示词 → 规则(按模式挑段,工具约定挂在 role 后面)→
+/// 出图格式 → 工具清单 → 各工具按选项补的说明。
 library;
 
 import '../domain/agent_scope.dart' show AgentField;
@@ -26,29 +26,22 @@ List<PresetRule> withToolLayer(List<PresetRule> rules, String toolLayer) {
 
 /// [modes] 是用户选的模式(见 `assistantModeKeys`);没有可用工具时 [toolLayer]、[toolList] 传空串。
 ///
-/// [prefix] 是用户的前置提示词,换哪套预设都跟着走、不随模式变。**排在整段最后**,
-/// 前面垫一句 [prefixIntro](见 texts.yaml 的 `prefix_intro`):
-///
-/// 规则、出图格式、工具清单这些大家都一样,排在前面就是一截人人相同的前缀 —— 走
-/// Plana Bot 渠道时上游是同一个账号,别人刚发过的请求已经把这截焐在缓存里,自己隔
-/// 一阵再说话也命中。前置词人人不同,放最前面的话整段系统提示就只有自己在用,几分钟
-/// 没说话缓存就凉了,每轮都按全价算。放最后,没写前置词时的那整段逐字不变。
+/// [prefix] 是用户的前置提示词,放在最前面:换哪套预设都跟着走,不随模式变、用户不改
+/// 就逐字不变,放在开头也不打断后面的前缀缓存。
 String composeSystemPrompt({
   required List<PresetRule> rules,
   required List<String> modes,
   String prefix = '',
-  String prefixIntro = '',
   String toolLayer = '',
   String outputFormat = '',
   String toolList = '',
   List<String> notes = const [],
 }) => [
+  prefix.trim(),
   renderRules(withToolLayer(rules, toolLayer), modes),
   outputFormat.trim(),
   toolList.trim(),
   for (final n in notes) n.trim(),
-  if (prefix.trim().isNotEmpty)
-    [prefixIntro.trim(), prefix.trim()].where((s) => s.isNotEmpty).join('\n'),
 ].where((s) => s.isNotEmpty).join('\n\n');
 
 /// 画布里设成「隐藏」的那一项写成这句。写「(空)」的话模型会以为真是空的,顺手给补上。

@@ -6122,11 +6122,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get prefixPrompt => 'Prefix prompt';
 
   @override
-  String get prefixPromptDesc => 'Your note to the AI, sent every turn';
+  String get prefixPromptDesc => 'Your note to the AI, placed before the rules';
 
   @override
   String get prefixPromptNote =>
-      'A note to the AI assistant, sent after its rules every turn. It only affects the AI that writes prompts, never the image prompt itself.';
+      'A note to the AI assistant, sent before its rules every turn. It only affects the AI that writes prompts, never the image prompt itself.';
 
   @override
   String get prefixPromptHint =>

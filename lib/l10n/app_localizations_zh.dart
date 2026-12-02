@@ -5627,11 +5627,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get prefixPrompt => '前置提示词';
 
   @override
-  String get prefixPromptDesc => '写给 AI 的话,每轮都带上';
+  String get prefixPromptDesc => '写给 AI 的话,放在规则最前面';
 
   @override
   String get prefixPromptNote =>
-      '写给 AI 助手的话,每轮都跟在它的规则后面一起发。只影响写提示词的 AI,不会写进出图的提示词。';
+      '写给 AI 助手的话,每轮都放在它的规则最前面。只影响写提示词的 AI,不会写进出图的提示词。';
 
   @override
   String get prefixPromptHint => '例:回复一律用中文,先简短说说构思再给提示词';

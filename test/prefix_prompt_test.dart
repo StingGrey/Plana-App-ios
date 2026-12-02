@@ -46,49 +46,34 @@ void main() {
       rules: rules,
       modes: modes,
       prefix: prefix,
-      prefixIntro: 'INTRO',
       toolLayer: 'TOOLS',
       outputFormat: 'FORMAT',
-      notes: const ['NOTE'],
     );
 
     test('空的不加段,和没写一样', () {
       final none = composeSystemPrompt(
         rules: rules,
         modes: const [],
-        prefixIntro: 'INTRO',
         toolLayer: 'TOOLS',
         outputFormat: 'FORMAT',
-        notes: const ['NOTE'],
       );
       expect(system('', const []), none);
       expect(system('  \n ', const []), none);
     });
 
-    test('排在系统提示最后,前面垫一句说明,首尾空白去掉', () {
-      expect(
-        system('\n  回复用中文  \n', const []),
-        endsWith('NOTE\n\nINTRO\n回复用中文'),
-      );
-    });
-
-    // 前置词放最前面的话,整段系统提示人人不同:走 Plana Bot 渠道时别人焐热的那截
-    // 前缀用不上,自己几分钟没说话缓存就凉了
-    test('前面整段和没写前置词时逐字一样(人人相同的那截前缀不变)', () {
-      final none = system('', const []);
-      expect(system('PREFIX', const []), startsWith(none));
-      expect(system('别的前置词', const []), startsWith(none));
+    test('排在系统提示最前面,首尾空白去掉', () {
+      expect(system('\n  回复用中文  \n', const []), startsWith('回复用中文\n\nROLE'));
     });
 
     test('工具层照旧跟在 role 后面', () {
       final s = system('PREFIX', const []);
+      expect(s.indexOf('PREFIX'), lessThan(s.indexOf('ROLE')));
       expect(s.indexOf('ROLE'), lessThan(s.indexOf('TOOLS')));
-      expect(s.indexOf('TOOLS'), lessThan(s.indexOf('PREFIX')));
     });
 
     test('不随模式变', () {
-      expect(system('PREFIX', const []), endsWith('INTRO\nPREFIX'));
-      expect(system('PREFIX', const ['comic']), endsWith('INTRO\nPREFIX'));
+      expect(system('PREFIX', const []), startsWith('PREFIX\n\nROLE'));
+      expect(system('PREFIX', const ['comic']), startsWith('PREFIX\n\nROLE'));
       expect(system('PREFIX', const ['comic']), contains('COMIC'));
     });
 
@@ -109,7 +94,7 @@ void main() {
       );
     });
 
-    test('跑一轮时发出去的系统提示以它收尾,前面带上 texts.yaml 的那句', () async {
+    test('跑一轮时发出去的系统提示以它开头', () async {
       final llm = _EchoLlm();
       await LocalAgentRuntime(provider: llm, tools: const [])
           .run(
@@ -122,10 +107,7 @@ void main() {
             ),
           )
           .drain<void>();
-      final system = llm.requests.single.system;
-      expect(system, startsWith('ROLE'));
-      expect(system, endsWith('\nPREFIX'));
-      expect(system, contains('[用户的要求]'));
+      expect(llm.requests.single.system, startsWith('PREFIX\n\nROLE'));
     });
   });
 }

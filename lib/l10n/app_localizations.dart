@@ -9913,13 +9913,13 @@ abstract class AppLocalizations {
   /// No description provided for @prefixPromptDesc.
   ///
   /// In zh, this message translates to:
-  /// **'写给 AI 的话,每轮都带上'**
+  /// **'写给 AI 的话,放在规则最前面'**
   String get prefixPromptDesc;
 
   /// No description provided for @prefixPromptNote.
   ///
   /// In zh, this message translates to:
-  /// **'写给 AI 助手的话,每轮都跟在它的规则后面一起发。只影响写提示词的 AI,不会写进出图的提示词。'**
+  /// **'写给 AI 助手的话,每轮都放在它的规则最前面。只影响写提示词的 AI,不会写进出图的提示词。'**
   String get prefixPromptNote;
 
   /// No description provided for @prefixPromptHint.

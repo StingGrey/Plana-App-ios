@@ -184,8 +184,7 @@ class AssistantSettings {
   /// 图像模型一轮出几张。
   final int imageCount;
 
-  /// 用户自己写给 AI 的前置提示词,每轮都跟在系统提示末尾(为什么不放最前面见
-  /// `composeSystemPrompt`)。
+  /// 用户自己写给 AI 的前置提示词,每轮都排在系统提示最前面(见 `composeSystemPrompt`)。
   /// 空 = 不加。
   ///
   /// 写给的是**写提示词的那个 AI**,不是出图模型 —— 出图那头的固定片段是固定词库。
