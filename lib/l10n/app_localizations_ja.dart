@@ -5628,11 +5628,11 @@ class AppLocalizationsJa extends AppLocalizations {
   String get prefixPrompt => '前置プロンプト';
 
   @override
-  String get prefixPromptDesc => 'AI への一言。ルールの先頭に置かれます';
+  String get prefixPromptDesc => 'AI への一言。毎ターン一緒に送ります';
 
   @override
   String get prefixPromptNote =>
-      'AI アシスタントへの一言。毎ターン、ルールの先頭に置いて送ります。プロンプトを書く AI にだけ効き、画像生成のプロンプトには入りません。';
+      'AI アシスタントへの一言。毎ターン、ルールの後ろに付けて送ります。プロンプトを書く AI にだけ効き、画像生成のプロンプトには入りません。';
 
   @override
   String get prefixPromptHint => '例:返答は必ず日本語で。プロンプトの前に構想を短く説明して';

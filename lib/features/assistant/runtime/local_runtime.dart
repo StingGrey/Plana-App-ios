@@ -115,6 +115,7 @@ class LocalAgentRuntime implements AgentRuntime {
         rules: rules,
         modes: req.modeKeys,
         prefix: req.prefixPrompt,
+        prefixIntro: texts.get('prefix_intro'),
         toolLayer: active.isEmpty ? '' : await protocol.conventions(),
         outputFormat: await outputFormatText(),
         toolList: await protocol.toolList(active),
