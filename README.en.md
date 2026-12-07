@@ -104,32 +104,7 @@ this is the app's default mode.
 
 ### About Bot authorization
 
-Some free extended features are currently offered through Bot authorization. Because server and quota resources are
-limited, it is invite-only for now; we'll try to open it up further when we can.
-
-Cloud backup and the public library will open once the server side is ready.
-
-Authorization is entirely optional: without it, nothing in direct mode is affected. In the onboarding screen and in
-「我的 → 账号与接入」 (Me → Account & Connection) you can switch to a self-hosted address at any time, or leave it blank
-and not use it at all. The server is not part of this repository.
-
-## Roadmap
-
-| Plan | Description | Stage |
-|---|---|---|
-| **Multiple tokens** | Save several accounts, switch between main and secondary, generate concurrently | Done |
-| **More platforms** | iOS edition is ported; from iOS 26, loops, the queue, assistant batches and local upscaling keep running in the background | In progress |
-| **Built-in AI assistant** | In-app chat help: write and rewrite prompts, explain parameter values | Long-term |
-| **Built-in image editing** | Integrate image editing models to edit images inside the app, no export to other tools needed | Long-term |
-| **ComfyUI connector** | Use a self-hosted ComfyUI as the generation backend | Long-term |
-
-## Community & feedback
-
-QQ group: **1078261982**
-
-Joining the QQ group does not grant Bot authorization, but feedback and suggestions are welcome there.
-
-Please report bugs and feature requests via [Issues](https://github.com/mc5024/Plana-App/issues).
+Functionality retained only; usability to be self-tested.
 
 ## Building
 
