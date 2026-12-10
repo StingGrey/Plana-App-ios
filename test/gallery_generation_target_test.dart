@@ -29,6 +29,7 @@ class _ControlledGeneration extends GenerationNotifier {
     FixedTagsState? fixedTags,
     bool stay = false,
     void Function(String)? onJob,
+    void Function(List<String>)? onResults,
     CanvasOrigin? origin,
   }) {
     targets.add(galleryTarget);

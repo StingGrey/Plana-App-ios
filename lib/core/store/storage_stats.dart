@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'package:path_provider/path_provider.dart';
 
 import '../net/remote_image.dart' show RemoteImageStore;
+import '../util/log.dart';
 
 /// 存储管理的目录扫描:各功能位置的占用与条目数。
 /// 纯文件系统视角,不碰业务 provider——扫描不加载任何库。
@@ -109,8 +110,9 @@ StorageReport _scanSync(
   var supTotal = 0;
   // 超分模型,两种来源算一组:
   // - 支持目录 `upscale_models/` 下按需下载的 Core ML 模型(一个子目录一个模型);
-  // - 支持目录顶层的 .bin/.param —— 2026-08-24 下线的旧版本地超分留下的遗留文件。
-  // 都由用户点一下才删:悄悄删掉用户机器上的文件不是我们该做的事。
+  // - 支持目录顶层的 .bin/.param —— 2026-08-24 下线的旧版本地超分留下的遗留文件
+  //   (上游那两个旧模型开机就由 [clearRetiredUpscaleModels] 按白名单清掉)。
+  // 下载的模型由用户点一下才删:悄悄删掉用户下载的东西不是我们该做的事。
   var modelBytes = 0, modelCount = 0;
   try {
     for (final e in Directory(sup).listSync(followLinks: false)) {
@@ -238,9 +240,9 @@ int? _countIn(String dir, List<String> ends) {
 /// 分组里,用户自己按不掉。所以随开机维护静默删掉,和选图器缓存清扫同一档:
 /// 纯网络缓存、删了不少任何功能,不需要惊动用户(与 [clearUpscaleModels] 那种
 /// 「让用户自己按一下」的不同 —— 那些是用户主动下载的模型)。
-Future<void> clearRetiredRoleLexicon() async {
+Future<void> clearRetiredRoleLexicon({Directory? root}) async {
   try {
-    final sup = await getApplicationSupportDirectory();
+    final sup = root ?? await getApplicationSupportDirectory();
     final f = File('${sup.path}/role_tag_mapping.json');
     if (await f.exists()) await f.delete();
   } catch (_) {}
@@ -276,6 +278,46 @@ Future<void> clearUpscaleModels() async {
     final tmp = await getTemporaryDirectory();
     final d = Directory('${tmp.path}/$_upscaleCompiledDir');
     if (await d.exists()) await d.delete(recursive: true);
+  } catch (_) {}
+}
+
+/// 上游 Android 版 1.0.6 前本地超分(ncnn-vulkan)下载的模型名单。只按名单删,
+/// 不碰同在支持目录里的其它东西(本地 Core ML 超分在 `upscale_models/` 子目录)。
+const _retiredUpscalePrefixes = ['upscayl-lite-4x', 'digital-art-4x'];
+
+bool _isRetiredUpscaleFile(String name) {
+  for (final prefix in _retiredUpscalePrefixes) {
+    if (!name.startsWith('$prefix.')) continue;
+    final rest = name.substring(prefix.length);
+    if (rest == '.bin' ||
+        rest == '.param' ||
+        rest == '.bin.tmp' ||
+        rest == '.param.tmp' ||
+        ((rest.startsWith('.bin.') || rest.startsWith('.param.')) &&
+            rest.endsWith('.tmp'))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// 开机维护静默删掉支持目录顶层遗留的旧版超分模型文件（按退役模型白名单匹配，
+/// 含原子写中断残留）。仅扫描顶层普通文件，不递归 `blobs/`、`upscale_models/`
+/// 等子目录 —— 用户下载的 Core ML 模型只由 [clearUpscaleModels] 在用户点了之后删。
+Future<void> clearRetiredUpscaleModels({Directory? root}) async {
+  try {
+    final sup = root ?? await getApplicationSupportDirectory();
+    var deleted = 0;
+    await for (final e in sup.list(followLinks: false)) {
+      if (e is! File) continue;
+      final name = _baseName(e.path);
+      if (!_isRetiredUpscaleFile(name)) continue;
+      try {
+        await e.delete();
+        deleted++;
+      } catch (_) {}
+    }
+    if (deleted > 0) logd('[storage] 已清理 $deleted 个遗留超分模型文件');
   } catch (_) {}
 }
 

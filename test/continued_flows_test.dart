@@ -34,6 +34,7 @@ class _ControlledGeneration extends GenerationNotifier {
     FixedTagsState? fixedTags,
     bool stay = false,
     void Function(String)? onJob,
+    void Function(List<String> resultIds)? onResults,
     CanvasOrigin? origin,
   }) {
     final id = 'job${replies.length}';
