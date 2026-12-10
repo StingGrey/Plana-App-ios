@@ -4,7 +4,6 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../editor/editor_models.dart' show outputOf;
-import '../../gallery/gallery_state.dart' show galleryProvider;
 import '../../generate/agent_chars.dart';
 import '../../generate/canvas_state.dart';
 import '../../generate/char_position.dart';
@@ -435,14 +434,17 @@ class ProposalService {
     required bool inline,
     void Function(String jobId)? onJob,
   }) async {
-    // 出图前记下库里最新那张,回来一比就知道这一单产出的是哪张
-    final before = ref.read(galleryProvider).results.firstOrNull?.id;
+    var generated = const <String>[];
     final outcome = await ref
         .read(generationProvider.notifier)
-        .generate(using: sent, stay: inline, onJob: onJob);
+        .generate(
+          using: sent,
+          stay: inline,
+          onJob: onJob,
+          onResults: (ids) => generated = ids,
+        );
     final ok = outcome == GenOutcome.ok;
     if (!inline || !ok) return (ok: ok, id: null);
-    final now = ref.read(galleryProvider).results.firstOrNull?.id;
-    return (ok: ok, id: now == null || now == before ? null : now);
+    return (ok: ok, id: generated.firstOrNull);
   }
 }

@@ -25,6 +25,7 @@ const int _kPadGray = 114;
 /// 常驻直到 [disposeCensorSession]。
 Future<void>? _loading;
 var _loaded = false;
+int _sessionRefs = 0;
 
 Future<void> _ensureSession() {
   if (_loaded) return Future.value();
@@ -48,6 +49,19 @@ Future<void> warmUpCensorSession() async {
     await _ensureSession();
   } catch (_) {
     // 预热失败不打扰用户,真点「自动」时再报
+  }
+}
+
+/// 声明持有自动打码会话（与 [releaseCensorSession] 成对使用，防面板实例替换误杀新会话）。
+void acquireCensorSession() {
+  _sessionRefs++;
+}
+
+/// 释放一次会话引用；引用计数归零时卸载 Core ML 模型。
+Future<void> releaseCensorSession() async {
+  if (_sessionRefs > 0) _sessionRefs--;
+  if (_sessionRefs == 0) {
+    await disposeCensorSession();
   }
 }
 

@@ -291,7 +291,9 @@ class UpscaleSettings {
       'localFast' || 'localQuality' => 'local',
       final v => v,
     };
-    final scale = (j['localScale'] as num?)?.toInt();
+    final scale = j['localScale'] is num
+        ? (j['localScale'] as num).toInt()
+        : null;
     return UpscaleSettings(
       method: UpscaleMethod.values.firstWhere(
         (e) => e.name == m,
@@ -306,14 +308,13 @@ class UpscaleSettings {
         (e) => e.name == j['enhanceScale'],
         orElse: () => EnhanceScale.x15,
       ),
-      strength: ((j['strength'] as num?)?.toDouble() ?? kRedrawStrength).clamp(
-        kStrengthMin,
-        kStrengthMax,
-      ),
-      noise: ((j['noise'] as num?)?.toDouble() ?? kRedrawNoise).clamp(
-        0.0,
-        kNoiseMax,
-      ),
+      strength:
+          (j['strength'] is num
+                  ? (j['strength'] as num).toDouble()
+                  : kRedrawStrength)
+              .clamp(kStrengthMin, kStrengthMax),
+      noise: (j['noise'] is num ? (j['noise'] as num).toDouble() : kRedrawNoise)
+          .clamp(0.0, kNoiseMax),
     );
   }
 }
@@ -324,7 +325,6 @@ const kStrengthMax = 1.0;
 const kNoiseMax = 0.5;
 
 const _key = 'upscale_settings';
-const _legacyMethodKey = 'upscale_method';
 
 /// 放大面板的参数(持久化)。
 final upscaleSettingsProvider =
@@ -341,11 +341,6 @@ class UpscaleSettingsNotifier extends AsyncNotifier<UpscaleSettings> {
       final v = await _storage.read(key: _key);
       if (v != null && v.isNotEmpty) {
         return UpscaleSettings.fromJson(jsonDecode(v) as Map<String, dynamic>);
-      }
-      // 迁移:参数合并成一个对象之前只存了「上次用哪种方式」这一项。
-      final legacy = await _storage.read(key: _legacyMethodKey);
-      if (legacy != null && legacy.isNotEmpty) {
-        return UpscaleSettings.fromJson({'method': legacy});
       }
     } catch (_) {} // 损坏按默认处理
     return const UpscaleSettings();

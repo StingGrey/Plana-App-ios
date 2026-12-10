@@ -36,10 +36,12 @@ class AppStores {
     this.history,
     this.transCache,
     this.semanticCache,
-    this._root,
-  );
+    this._root, {
+    this._fallbackTemp = false,
+  });
 
   final Directory _root;
+  final bool _fallbackTemp;
 
   /// 应用数据根目录(平台支持目录;测试里是临时目录)。
   Directory get root => _root;
@@ -95,6 +97,7 @@ class AppStores {
   /// [rootOverride]:测试指定根目录(生产走平台 support 目录)。
   static Future<AppStores> open({Directory? rootOverride}) async {
     Directory root;
+    var fallbackTemp = false;
     if (rootOverride != null) {
       root = rootOverride;
     } else {
@@ -102,6 +105,7 @@ class AppStores {
         root = await getApplicationSupportDirectory();
       } catch (_) {
         root = Directory.systemTemp; // 拿不到目录的极端兜底:本次会话内存态可用
+        fallbackTemp = true;
       }
     }
     // 远端图缓存目录:ImageProvider 拿不到 ref,只能挂静态量,这里是唯一
@@ -159,6 +163,7 @@ class AppStores {
       transCache,
       semanticCache,
       root,
+      fallbackTemp: fallbackTemp,
     );
   }
 
@@ -195,8 +200,6 @@ class AppStores {
     };
   }
 
-  /// 启动后台维护(避开首帧,延迟几秒):清选图器缓存垃圾 + 远端图缓存裁剪
-  /// + 清空图库的残留 + blob GC(隔 [_gcEvery] 才跑一次)。
   static Future<Directory> _cacheRootOr(Directory fallback) async {
     try {
       return await getApplicationCacheDirectory();
@@ -215,15 +218,25 @@ class AppStores {
     } catch (_) {}
   }
 
+  /// 启动时清理已退役的遗留文件(旧版本地超分模型、旧角色库缓存)。
+  /// 根目录落到系统临时目录兜底时不扫,免得在别人的目录里删东西。
+  Future<void> clearRetiredFiles() async {
+    if (_fallbackTemp) return;
+    await clearRetiredUpscaleModels(root: _root);
+    await clearRetiredRoleLexicon(root: _root);
+  }
+
+  /// 启动后台维护:开机先清理已退役的遗留文件,延迟几秒(避开首帧)后再清选图器
+  /// 缓存垃圾 + 远端图缓存裁剪 + 清空图库的残留 + blob GC(隔 [_gcEvery] 才跑一次)。
   void postBootMaintenance() {
     final bootedAt = DateTime.now();
     Future<void>(() async {
+      await clearRetiredFiles();
       await Future<void>.delayed(const Duration(seconds: 6));
       await sweepPickerCache();
       await _dropLegacyImageCache();
       await sweepLegacyExportCopies();
       await RemoteImageStore.trim();
-      await clearRetiredRoleLexicon();
       await gallery.sweepCleared();
       await runBlobMaintenance(bootedAt: bootedAt);
     });
