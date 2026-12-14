@@ -713,6 +713,91 @@ void main() {
       }
     });
 
+    AssistantMsg aiSent(String id) => AssistantMsg(
+      id: id,
+      role: MsgRole.ai,
+      text: 'a$id',
+      at: 0,
+      draw: const DrawProposal(positive: 'p'),
+      sent: [
+        {'role': 'user', 'content': 'q$id\n\n[当前尺寸] 832x1216'},
+        {'role': 'assistant', 'content': '查一下\n```tool_call\n{}\n```'},
+        {'role': 'user', 'content': '[工具结果] r$id'},
+        {
+          'role': 'assistant',
+          'content': 'a$id\n```nai_draw\n{"positive": "p"}\n```',
+        },
+      ],
+    );
+
+    test('逐字回放:原样往返整段带上,出图块不剥,以后几轮前面逐字不变', () {
+      final msgs = [
+        for (var i = 1; i <= 3; i++) ...[user('$i'), aiSent('$i')],
+      ];
+      final r = replayHistory(msgs, turns: 20, exact: true);
+      expect(r.entries, hasLength(12));
+      expect(r.entries.every((e) => e[kExactReplayKey] == '1'), isTrue);
+      expect(r.entries.first['content'], 'q1\n\n[当前尺寸] 832x1216');
+      // 三轮的出图块都在:逐字回放不剥,剥了就和上次发的对不上
+      expect(
+        r.entries.where((e) => e['content']!.contains('nai_draw')),
+        hasLength(3),
+      );
+      expect(r.stable, 12);
+      final next = replayHistory(
+        [...msgs, user('4'), aiSent('4')],
+        turns: 20,
+        exact: true,
+      );
+      for (var i = 0; i < r.entries.length; i++) {
+        expect(next.entries[i], r.entries[i]);
+      }
+      // 不开 exact(后端渠道)时照旧拼
+      final old = replayHistory(msgs, turns: 20);
+      expect(old.entries, hasLength(6));
+      expect(old.entries.first['content'], 'q1');
+      expect(old.entries.any((e) => e.containsKey(kExactReplayKey)), isFalse);
+    });
+
+    test('逐字回放的窗口按轮数挪:查资料的结果也是 user,不能算成一轮', () {
+      final msgs = [
+        for (var i = 1; i <= 25; i++) ...[user('$i'), aiSent('$i')],
+      ];
+      final r = replayHistory(msgs, turns: 20, exact: true);
+      // 超出 5 轮就丢够 5 轮(一次挪一截),剩 20 轮整
+      expect(r.entries, hasLength(20 * 4));
+      expect(r.entries.first['content'], startsWith('q6\n'));
+      expect(turnsToDrop(25, 20, step: 5), 5);
+      expect(turnsToDrop(21, 20, step: 5), 5);
+      expect(turnsToDrop(20, 20, step: 5), 0);
+    });
+
+    test('没记原样往返的那几轮(老存档、归档过的)照旧拼,和逐字的接在一起', () {
+      final msgs = [user('1'), ai('1', draw: true), user('2'), aiSent('2')];
+      final r = replayHistory(msgs, turns: 20, exact: true);
+      expect(r.entries, hasLength(2 + 4));
+      expect(r.entries[0], {'role': 'user', 'content': 'q1'});
+      expect(r.entries[1].containsKey(kExactReplayKey), isFalse);
+      expect(r.entries[2][kExactReplayKey], '1');
+    });
+
+    test('原样往返存盘读回一字不差;读到不像样的整段不要', () {
+      final m = aiSent('1');
+      final back = AssistantMsg.fromJson(
+        jsonDecode(jsonEncode(m.toJson())) as Map<String, dynamic>,
+      );
+      expect(back.sent, m.sent);
+      expect(
+        decodeSent([
+          {'role': 'user', 'content': 'q'},
+          {'role': 'system', 'content': 'x'},
+        ]),
+        isEmpty,
+      );
+      expect(decodeSent('nope'), isEmpty);
+      expect(m.copyWith(sent: const []).sent, isEmpty);
+    });
+
     test('一个代码块都没有:整段都不变', () {
       final r = replayHistory([
         user('1'),
@@ -780,6 +865,88 @@ void main() {
       expect(result.usage.last, isNull);
     });
 
+    test('逐字回放时,下一轮第一次请求正好接在上一轮最后那次请求后面', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const call = '查一下\n```tool_call\n{"name": "nope", "arguments": {}}\n```';
+      const draw =
+          '好的\n```nai_draw\n{"positive": "1girl, cat ears", "negative": "lowres"}\n```';
+      final llm1 = _MeteredLlm([call, '<Think>想想</Think>$draw'], [null, null]);
+      AgentResult? r1;
+      await for (final e in LocalAgentRuntime(provider: llm1).run(
+        const AgentTurnRequest(
+          userText: '画个猫',
+          imageModel: 'nai_v45_full',
+          canvasWidth: 832,
+          canvasHeight: 1216,
+          stream: false,
+        ),
+      )) {
+        if (e is AgentDone) r1 = e.result;
+      }
+      final last = llm1.requests.last;
+      final sent = r1!.transcript;
+      // 本轮那条照发出去的样子(带着尺寸)、查资料的来回、最后的回复(思考标签剥掉)
+      expect(sent, hasLength(4));
+      expect(sent.first['content'], last.messages[last.turnStart].content);
+      expect(sent.first['content'], contains('832x1216'));
+      expect(sent.last, {'role': 'assistant', 'content': draw});
+
+      final h = replayHistory(
+        [
+          const AssistantMsg(id: 'u1', role: MsgRole.user, text: '画个猫', at: 0),
+          AssistantMsg(
+            id: 'a1',
+            role: MsgRole.ai,
+            text: '好的',
+            at: 0,
+            draw: const DrawProposal(positive: '1girl, cat ears'),
+            sent: sent,
+          ),
+        ],
+        turns: 20,
+        exact: true,
+      );
+      final llm2 = _MeteredLlm(['好'], [null]);
+      await LocalAgentRuntime(provider: llm2)
+          .run(
+            AgentTurnRequest(
+              userText: '换成金发',
+              imageModel: 'nai_v45_full',
+              history: h.entries,
+              historyStable: h.stable,
+              canvasWidth: 832,
+              canvasHeight: 1216,
+              stream: false,
+            ),
+          )
+          .drain<void>();
+      final next = llm2.requests.single;
+      expect(next.system, last.system);
+      expect(next.messages.length, last.messages.length + 2);
+      for (final (i, m) in last.messages.indexed) {
+        expect(next.messages[i].role, m.role, reason: '第 $i 条');
+        expect(next.messages[i].content, m.content, reason: '第 $i 条');
+      }
+      expect(next.messages[last.messages.length].content, draw);
+    });
+
+    test('太长的那轮不记原样往返,下一轮照旧拼', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final long = 'x' * (kMaxTranscriptChars + 1);
+      final llm = _MeteredLlm([long], [null]);
+      AgentResult? r;
+      await for (final e in LocalAgentRuntime(provider: llm).run(
+        const AgentTurnRequest(
+          userText: '聊聊',
+          imageModel: 'nai_v45_full',
+          stream: false,
+        ),
+      )) {
+        if (e is AgentDone) r = e.result;
+      }
+      expect(r!.transcript, isEmpty);
+    });
+
     Future<AgentResult?> flaky(_FlakyLlm llm) async {
       AgentResult? result;
       await for (final e in LocalAgentRuntime(provider: llm).run(
@@ -820,7 +987,7 @@ void main() {
       ),
     );
 
-    testWidgets('命中了:写命中率、输入输出、用时,点开看每次请求', (t) async {
+    testWidgets('命中了:写命中率、输入输出、用时,点开看合计', (t) async {
       await pump(
         t,
         const TurnUsage(
@@ -840,8 +1007,9 @@ void main() {
       await t.tap(find.byType(InkWell));
       await t.pumpAndSettle();
       expect(find.textContaining('Claude Opus 5.5'), findsOneWidget);
-      expect(find.textContaining('请求 2 次'), findsOneWidget);
-      expect(find.textContaining('第 2 次'), findsOneWidget);
+      // 只给一轮合起来的数:不再一次次列「第 1 次 / 第 2 次」
+      expect(find.textContaining('合计 2 次请求'), findsOneWidget);
+      expect(find.textContaining('第 2 次'), findsNothing);
       expect(find.textContaining('缓存读取 17k'), findsOneWidget);
     });
 

@@ -6562,12 +6562,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String usageRequests(int n) {
-    return 'リクエスト $n 回';
-  }
-
-  @override
-  String usageRequestN(int n) {
-    return '$n 回目';
+    return '計 $n 回のリクエスト';
   }
 
   @override

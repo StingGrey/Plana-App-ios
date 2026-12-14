@@ -68,6 +68,8 @@ class AgentTurnRequest {
   final List<Uint8List> images;
 
   /// 已完成回合的历史 `[{role, content}]`,已按上下文轮数截好。
+  ///
+  /// 条目上 [kExactReplayKey] 为 `'1'` 的是逐字回放的,发之前不再改写。
   final List<Map<String, String>> history;
 
   /// [history] 开头这么多条以后几轮都逐字不变,缓存点打在它末尾(见 `LlmRequest.stable`)。
@@ -126,3 +128,7 @@ class AgentTurnRequest {
   /// 一次尝试里最多几跳工具调用。
   final int maxToolRounds;
 }
+
+/// 历史条目上的这个键为 `'1'`:这条是逐字回放的(`AssistantMsg.sent`),发之前别再改写
+/// —— 折占位符、重排出图块都会让它和上次发出去的对不上,缓存就断在这儿。
+const kExactReplayKey = 'exact';

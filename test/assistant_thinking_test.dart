@@ -765,6 +765,39 @@ void main() {
       expect(done.result.replyText, '画好了');
       expect(done.result.reasoning, '先查一下\n\n定下来了');
     });
+
+    test('查资料那跳调工具前说的话留着:边写边显示不被下一跳顶掉,收尾接在回复前面', () async {
+      final runtime = LocalAgentRuntime(
+        provider: _ScriptedLlm([
+          (
+            text:
+                '我先查一下日奈的睡衣设定～\n'
+                '```tool_call\n{"name":"fake_lookup","arguments":{"q":"x"}}\n```',
+            reasoning: '先查一下',
+          ),
+          (text: '查到啦!画好了', reasoning: '定下来了'),
+        ]),
+        tools: const [_FakeTool()],
+      );
+      final events = await runtime
+          .run(
+            const AgentTurnRequest(
+              userText: '画一张',
+              imageModel: 'nai_v45_full',
+              customRules: [PresetRule(name: 'role', content: '你是画师')],
+              stream: true,
+              retries: 0,
+            ),
+          )
+          .toList();
+      final deltas = events.whereType<AgentDelta>().toList();
+      // 第二跳开写时,第一跳说的话和想的都还在前头
+      expect(deltas.last.text, '我先查一下日奈的睡衣设定～\n\n查到啦!画好了');
+      expect(deltas.last.reasoning, '先查一下\n\n定下来了');
+      final done = events.whereType<AgentDone>().single;
+      expect(done.result.replyText, '我先查一下日奈的睡衣设定～\n\n查到啦!画好了');
+      expect(done.result.reasoning, '先查一下\n\n定下来了');
+    });
   });
 
   group('选择键', () {

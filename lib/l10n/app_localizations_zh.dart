@@ -6560,12 +6560,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String usageRequests(int n) {
-    return '请求 $n 次';
-  }
-
-  @override
-  String usageRequestN(int n) {
-    return '第 $n 次';
+    return '合计 $n 次请求';
   }
 
   @override

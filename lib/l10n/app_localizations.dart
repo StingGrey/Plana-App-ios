@@ -11461,14 +11461,8 @@ abstract class AppLocalizations {
   /// No description provided for @usageRequests.
   ///
   /// In zh, this message translates to:
-  /// **'请求 {n} 次'**
+  /// **'合计 {n} 次请求'**
   String usageRequests(int n);
-
-  /// No description provided for @usageRequestN.
-  ///
-  /// In zh, this message translates to:
-  /// **'第 {n} 次'**
-  String usageRequestN(int n);
 
   /// No description provided for @usageCacheRead.
   ///

@@ -730,6 +730,45 @@ void main() {
       expect(secondSeq, greaterThan(firstSeq));
     });
 
+    test('自定义接口:上一轮的原样往返存在 AI 消息上,下一轮逐字回放;归档时丢掉', () async {
+      const sent = [
+        {'role': 'user', 'content': '第一句\n\n[当前尺寸] 832x1216'},
+        {'role': 'assistant', 'content': '查一下\n```tool_call\n{}\n```'},
+        {'role': 'user', 'content': '[工具结果] 1'},
+        {'role': 'assistant', 'content': '第一轮完成'},
+      ];
+      final histories = <List<Map<String, String>>>[];
+      final c = await _makeContainer(
+        onRun: (req, abort) {
+          histories.add(req.history);
+          return Stream.value(
+            AgentDone(
+              AgentResult(
+                replyText: histories.length == 1 ? '第一轮完成' : '第二轮完成',
+                transcript: histories.length == 1 ? sent : const [],
+              ),
+            ),
+          );
+        },
+      );
+      final ctl = c.read(assistantProvider.notifier);
+      await ctl.submit('第一句');
+      await _pumpMicrotasks();
+      expect(c.read(assistantProvider).msgs.last.sent, sent);
+
+      await ctl.submit('第二句');
+      await _pumpMicrotasks();
+      expect(histories, hasLength(2));
+      expect(histories[1], [
+        for (final e in sent) {...e, kExactReplayKey: '1'},
+      ]);
+
+      expect(ctl.archiveCurrent(), isTrue);
+      final archived = c.read(assistantProvider).sessions.first.msgs;
+      expect(archived.where((m) => m.role == MsgRole.ai), hasLength(2));
+      expect(archived.every((m) => m.sent.isEmpty), isTrue);
+    });
+
     test('buildConversationHistory 跳过图像模型纯图轮与孤立回复，纯附图提问补占位', () {
       const msgs = [
         // 首条孤立 AI 消息 -> 跳过

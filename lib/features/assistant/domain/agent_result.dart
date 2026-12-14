@@ -54,6 +54,7 @@ class AgentResult {
     this.ask,
     this.drew = false,
     this.usage = const [],
+    this.transcript = const [],
   });
 
   /// 发给用户的正文。
@@ -64,6 +65,11 @@ class AgentResult {
 
   /// 这一轮每次请求模型的用量(见 [TurnUsage.requests])。
   final List<TokenUsage?> usage;
+
+  /// 这一轮的原样往返 `[{role, content}]`:本轮那条用户消息照发出去的样子、查资料的
+  /// 来回、最后这段回复。存到 AI 消息上(`AssistantMsg.sent`),下一轮逐字回放,
+  /// 请求才接得上上一次的缓存。空 = 没记。
+  final List<Map<String, String>> transcript;
 
   final String positive;
   final String negative;
