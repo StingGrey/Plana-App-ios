@@ -17,6 +17,7 @@ import '../prompt_diff.dart';
 import 'agent_result.dart';
 import 'agent_scope.dart';
 import 'image_gen.dart';
+import 'turn_request.dart' show kExactReplayKey;
 import 'usage.dart';
 
 enum MsgRole { user, ai, error }
@@ -349,16 +350,22 @@ List<Map<String, String>> recentTurns(
   int turns, {
   int step = 1,
 }) {
-  if (turns <= 0) return history;
   final starts = [
     for (final (i, h) in history.indexed)
       if (h['role'] == 'user') i,
   ];
-  final over = starts.length - turns;
-  if (over <= 0) return history;
+  final drop = turnsToDrop(starts.length, turns, step: step);
+  return drop == 0 ? history : history.sublist(starts[drop]);
+}
+
+/// 一共 [count] 轮、窗口 [turns] 轮、一次挪 [step] 轮时,开头该丢几轮(见 [recentTurns])。
+/// 至少留一轮。
+int turnsToDrop(int count, int turns, {int step = 1}) {
+  if (turns <= 0) return 0;
+  final over = count - turns;
+  if (over <= 0) return 0;
   final s = step < 1 ? 1 : step;
-  final drop = ((over + s - 1) ~/ s * s).clamp(over, starts.length - 1);
-  return history.sublist(starts[drop]);
+  return ((over + s - 1) ~/ s * s).clamp(over, count - 1);
 }
 
 /// [recentTurns] 的窗口一次挪几轮:上下文轮数的四分之一(默认 20 轮时是 5 轮)。
@@ -369,19 +376,26 @@ typedef ReplayHistory = ({List<Map<String, String>> entries, int stable});
 
 /// 已完成回合 → 发给模型的历史,按 [turns] 轮截好(窗口见 [recentTurns])。
 ///
-/// AI 轮带上当初那个 `nai_draw` 围栏(见 [replayText]),但只留最近 [keepFences] 个:
-/// 围栏装的是完整提示词,最新那条是「现在什么样」,上一条是「刚才那版」,再往前只留正文。
-/// 失败的那一轮连同它的提问一起丢掉。
+/// [exact] 时记着原样往返的那几轮([AssistantMsg.sent])逐字回放:本轮那条用户消息
+/// 照发出去的样子、查资料的来回、模型的原话(连出图块一起,不剥)。这样下一轮的请求
+/// 正好是上一次请求接着往后写,隐式缓存认得出来。条目带 [kExactReplayKey]。
 ///
-/// [ReplayHistory.stable] 数到第一条还带着围栏的 AI 回复为止:再出一版图它的围栏就剥了,
-/// 从它往后整段对不上;它前面的已经剥过,以后几轮不会再变(直到窗口往前挪)。
+/// 其余的照旧拼:AI 轮带上当初那个 `nai_draw` 围栏(见 [replayText]),但只留最近
+/// [keepFences] 个 —— 围栏装的是完整提示词,最新那条是「现在什么样」,上一条是
+/// 「刚才那版」,再往前只留正文。失败的那一轮连同它的提问一起丢掉。
+///
+/// [ReplayHistory.stable] 数到第一条还带着围栏的(拼出来的)AI 回复为止:再出一版图
+/// 它的围栏就剥了,从它往后整段对不上;它前面的已经剥过,以后几轮不会再变(直到
+/// 窗口往前挪)。逐字回放的那几轮不会再变,不挡它。
 ReplayHistory replayHistory(
   List<AssistantMsg> msgs, {
   required int turns,
   int keepFences = 2,
+  bool exact = false,
 }) {
   final withFence = historyFenceIds(msgs, keepFences);
-  final out = <Map<String, String>>[];
+  // 一轮一组:逐字回放的那轮里查资料的结果也是 user,不能再按 user 数轮
+  final rounds = <List<Map<String, String>>>[];
   // 按对象认,不按内容:两轮回复一字不差也是两条
   final fenced = Set<Map<String, String>>.identity();
   String? pendingUser;
@@ -395,21 +409,31 @@ ReplayHistory replayHistory(
         final user = pendingUser;
         pendingUser = null;
         if (user == null) break;
+        if (exact && m.sent.isNotEmpty) {
+          rounds.add([
+            for (final e in m.sent) {...e, kExactReplayKey: '1'},
+          ]);
+          break;
+        }
         final fence = withFence.contains(m.id);
         final replay = fence ? replayText(m) : withAskText(m, m.text);
         if (replay.trim().isEmpty) break;
-        out.add({
-          'role': 'user',
-          'content': user.trim().isEmpty ? '[图片]' : user,
-        });
         final entry = {'role': 'assistant', 'content': replay};
-        out.add(entry);
+        rounds.add([
+          {'role': 'user', 'content': user.trim().isEmpty ? '[图片]' : user},
+          entry,
+        ]);
         if (fence) fenced.add(entry);
       case MsgRole.error:
         pendingUser = null;
     }
   }
-  final entries = recentTurns(out, turns, step: historyWindowStep(turns));
+  final drop = turnsToDrop(
+    rounds.length,
+    turns,
+    step: historyWindowStep(turns),
+  );
+  final entries = [for (final r in rounds.skip(drop)) ...r];
   final first = entries.indexWhere(fenced.contains);
   return (entries: entries, stable: first < 0 ? entries.length : first);
 }
@@ -736,10 +760,22 @@ class AssistantMsg {
     this.imageModel,
     this.ask,
     this.usage,
+    this.sent = const [],
   });
 
   final String id;
   final MsgRole role;
+
+  /// 这一轮发给模型的**原样往返**:本轮那条用户消息照发出去的样子(带着画布、尺寸、
+  /// 预取的资料块)、查资料那几跳的来回,最后是模型这一轮的回复。仅 [MsgRole.ai]。
+  ///
+  /// 自定义接口下一轮逐字回放它(见 [replayHistory] 的 `exact`):新请求正好接在
+  /// 上一次请求后面,隐式缓存(Gemini 4、OpenAI、DeepSeek 这些)才认得出是同一段;
+  /// 改写过的历史(只留原话、剥掉查资料)哪怕只差一个字,后面整段都按全价。
+  ///
+  /// 空 = 老版本存的、出错重发剥了图的那轮、太长没记的,或已经归档(归档时丢掉,
+  /// 免得存档越攒越大)。这几种照旧按 [replayText] 拼。
+  final List<Map<String, String>> sent;
 
   /// 这一轮用了多少 token、缓存读到多少、哪个模型、等了多久。仅 [MsgRole.ai];
   /// 老版本存的、图像模型出的那轮为 null。
@@ -834,6 +870,7 @@ class AssistantMsg {
     List<String>? imageIds,
     int? imageBatch,
     DrawProposal? draw,
+    List<Map<String, String>>? sent,
   }) => AssistantMsg(
     id: id,
     role: role,
@@ -854,6 +891,7 @@ class AssistantMsg {
     imageModel: imageModel,
     ask: ask,
     usage: usage,
+    sent: sent ?? this.sent,
   );
 
   Map<String, dynamic> toJson() => {
@@ -876,6 +914,7 @@ class AssistantMsg {
     'imageModel': ?imageModel,
     if (ask != null) 'ask': ask!.toJson(),
     if (usage != null) 'usage': usage!.toJson(),
+    if (sent.isNotEmpty) 'sent': sent,
   };
 
   factory AssistantMsg.fromJson(Map<String, dynamic> j) => AssistantMsg(
@@ -916,7 +955,25 @@ class AssistantMsg {
     imageModel: j['imageModel'] is String ? j['imageModel'] as String : null,
     ask: AgentAsk.fromJson(j['ask']),
     usage: TurnUsage.fromJson(j['usage']),
+    sent: decodeSent(j['sent']),
   );
+}
+
+/// [AssistantMsg.sent] 的宽松解码:每条得有 role 和 content,role 只认 user / assistant;
+/// 有一条不像样就整段不要(回放一段缺了一截的往返,比照旧拼更糟)。
+List<Map<String, String>> decodeSent(Object? raw) {
+  if (raw is! List || raw.isEmpty) return const [];
+  final out = <Map<String, String>>[];
+  for (final e in raw) {
+    if (e is! Map) return const [];
+    final role = e['role'];
+    final content = e['content'];
+    if ((role != 'user' && role != 'assistant') || content is! String) {
+      return const [];
+    }
+    out.add({'role': role as String, 'content': content});
+  }
+  return out;
 }
 
 /// 一段归档的对话。

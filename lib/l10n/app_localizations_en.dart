@@ -7131,15 +7131,10 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       n,
       locale: localeName,
-      other: '$n requests',
+      other: '$n requests in total',
       one: '1 request',
     );
     return '$_temp0';
-  }
-
-  @override
-  String usageRequestN(int n) {
-    return '#$n';
   }
 
   @override

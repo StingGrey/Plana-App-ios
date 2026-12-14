@@ -49,6 +49,10 @@ const kCustomHopTimeout = Duration(seconds: 180);
 /// 空用户历史消息占位文本。
 const _kEmptyUserPlaceholder = '[图片]';
 
+/// 一轮的原样往返([AgentResult.transcript])超过这么多字就不记了,下一轮照旧拼:
+/// 连读几张网页那种,每轮都整段带着太沉,缓存一旦没中就全按全价。
+const kMaxTranscriptChars = 24000;
+
 final _historyDrawFence = RegExp(
   r'^[ \t]*```[ \t]*nai_draw[ \t]*\r?\n(.*?)^[ \t]*```[ \t]*\r?$',
   multiLine: true,
@@ -248,11 +252,15 @@ class LocalAgentRuntime implements AgentRuntime {
       final canvasBlock = canvas == null
           ? ''
           : canvasBlockOf(canvas, texts.get('canvas_intro'));
+      // 逐字回放的那几轮(见 `replayHistory` 的 exact)原样发:当初发出去时已经折过占位符,
+      // 再折一遍、把出图块重新编码一遍,就和上次请求对不上了
       final history = normalizeHistory([
         for (final h in req.history)
           (
             role: h['role'] ?? 'user',
-            content: _collapseHistoryContent(h['content'] ?? '', collapse),
+            content: h[kExactReplayKey] == '1'
+                ? h['content'] ?? ''
+                : _collapseHistoryContent(h['content'] ?? '', collapse),
             images: const <LlmImage>[],
           ),
       ], dropTrailingUser: true);
@@ -329,6 +337,8 @@ class LocalAgentRuntime implements AgentRuntime {
           },
           hopTimeout: hopTimeout,
           usage: usage,
+          // 剥了图重发的那次带着一句「已剥去图片」,别让它跟着回放到以后每一轮
+          record: !stripOn(attempt),
           abort: abort,
         );
         try {
@@ -407,6 +417,7 @@ class _Turn {
     required this.thisTurn,
     required this.hopTimeout,
     required this.usage,
+    this.record = true,
     this.abort,
   });
 
@@ -437,6 +448,29 @@ class _Turn {
   /// 这一轮每次请求模型的用量,按先后,出错重发、拒绝重掷的那几次也算(钱一样花了)。
   /// null = 那次接口没报。每次尝试换一个 [_Turn],这份由外面传进来接着记。
   final List<TokenUsage?> usage;
+
+  /// 收尾时记下这一轮的原样往返([AgentResult.transcript])。
+  final bool record;
+
+  /// 这一轮的原样往返:[msgs] 从本轮那条用户消息起(查资料的来回原样)+ 最后这段回复。
+  /// 图不记(历史里本来就不带图);回复里的思考标签剥掉(它是这次新写的,不在任何一次
+  /// 请求里,剥了也不影响下一轮接上)。太长、或不让记时是空的。
+  List<Map<String, String>> _transcript(
+    List<LlmMessage> msgs,
+    int from,
+    String raw,
+  ) {
+    if (!record) return const [];
+    final out = <Map<String, String>>[
+      for (final m in msgs.skip(from)) {'role': m.role, 'content': m.content},
+      {'role': 'assistant', 'content': stripHiddenTags(raw).trim()},
+    ];
+    var chars = 0;
+    for (final m in out) {
+      chars += m['content']!.length;
+    }
+    return chars > kMaxTranscriptChars ? const [] : out;
+  }
 
   /// 一次尝试:从 [base] 起一跳跳问模型,直到交出能用的回复。
   Stream<AgentEvent> attempt(List<LlmMessage> base) async* {
@@ -543,6 +577,7 @@ class _Turn {
                 if (t.isNotEmpty) t,
             ].join('\n\n'),
             ask: asked,
+            transcript: _transcript(msgs, base.length - 1, raw),
           ),
         );
         return;
@@ -621,6 +656,7 @@ class _Turn {
             for (final t in thoughts)
               if (t.isNotEmpty) t,
           ].join('\n\n'),
+          transcript: _transcript(msgs, base.length - 1, raw),
         ),
       );
       return;
@@ -709,6 +745,7 @@ class _Turn {
     ParsedReply parsed, {
     String reasoning = '',
     AgentAsk? ask,
+    List<Map<String, String>> transcript = const [],
   }) {
     final placeholders = req.tools.ocPlaceholders;
     final resolve = artistResolver(ctx.artistPlan, artists);
@@ -735,6 +772,7 @@ class _Turn {
       reasoning: reasoning,
       ask: ask,
       usage: List.of(usage),
+      transcript: transcript,
     );
   }
 }
@@ -862,10 +900,12 @@ AgentResult _resultOf(
   String reasoning = '',
   AgentAsk? ask,
   List<TokenUsage?> usage = const [],
+  List<Map<String, String>> transcript = const [],
 }) {
   final d = draw ?? const <String, dynamic>{};
   return AgentResult(
     usage: usage,
+    transcript: transcript,
     // 只有出图块没有正文时空着,界面按有没有出图补一句
     replyText: reply,
     // 正面锁着 / 隐藏时模型可以留空,有没有出图块不能再只看 positive

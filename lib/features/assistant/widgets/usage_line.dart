@@ -1,12 +1,14 @@
 /// AI 回复底下那行用量:这一轮花了多少 token、缓存读到多少、哪个模型、等了多久。
 ///
 ///     ⚡ 缓存命中 92% · 输入 18.2k · 输出 640 · 12.4 秒  ⌄   ← 折叠
-///     Claude Opus 5.5 · 请求 3 次                               ← 展开
+///     Claude Opus 5.5 · 合计 3 次请求                           ← 展开
 ///     ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱
 ///     ● 缓存读取 16.8k  ● 写入缓存 1.2k  ● 全价 0.2k
 ///     输出 640 · 其中思考 210
-///     第 1 次 · 输入 6.1k · 缓存命中 97% · 输出 120
 ///
+/// 一轮里查资料、回灌重写会请求好几次,这里只给一轮合起来的数,不再一次次列出来
+/// (「第 1 次 / 第 2 次」看着像两条消息,反而让人以为少了什么);每一跳的明细在
+/// 「导出对话记录」里。
 /// 和查资料那条轨迹([ToolTrail])一个调子:不描边不铺底,是压在气泡底下的一行注解。
 /// 接口没报用量的(后端渠道、有的中转)只写模型和用时,展开说一句为什么看不到。
 library;
@@ -186,39 +188,6 @@ class _UsageLineState extends State<UsageLine> {
               style: small,
             ),
           ),
-          // 一轮请求了好几次(查资料、回灌重写、重掷):每次都是整段再发一遍,
-          // 缓存省的主要就在这几次之间,分开列才看得出来
-          if (n > 1)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final (i, r) in u.requests.indexed)
-                    Text.rich(
-                      TextSpan(
-                        children: _dotted([
-                          TextSpan(text: l.usageRequestN(i + 1), style: strong),
-                          if (r == null)
-                            TextSpan(text: '—')
-                          else ...[
-                            TextSpan(text: l.usageInput(formatTokens(r.input))),
-                            if (r.cacheRead > 0)
-                              TextSpan(
-                                text: l.usageCacheHit(formatRate(r.hitRate)),
-                                style: TextStyle(color: scheme.primary),
-                              ),
-                            TextSpan(
-                              text: l.usageOutput(formatTokens(r.output)),
-                            ),
-                          ],
-                        ]),
-                      ),
-                      style: small,
-                    ),
-                ],
-              ),
-            ),
         ],
         if (widget.onOpenAll case final open?)
           Padding(

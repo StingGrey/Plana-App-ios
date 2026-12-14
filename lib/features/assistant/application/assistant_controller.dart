@@ -497,10 +497,14 @@ class AssistantController extends Notifier<AssistantState> {
   // ---- 发一轮 ----
 
   /// 已完成回合的对话历史,按「上下文轮数」截好(见 [replayHistory])。
+  ///
+  /// 自定义接口逐字回放记着原样往返的那几轮,请求一轮接一轮往后写,隐式缓存接得上。
+  /// 后端渠道照旧拼:那头自己按 user 数轮、自己管缓存,塞进查资料的来回会数乱。
   ReplayHistory _history() => replayHistory(
     state.msgs,
     turns: assistantSettingsOf(ref).historyTurns,
     keepFences: _keepFences,
+    exact: ref.read(assistantEndpointProvider) != null,
   );
 
   /// 用户自己那份画师串 / OC,和灵感页「我的」同一份:本机条目 + 公共库里我发布、
@@ -1133,6 +1137,7 @@ class AssistantController extends Notifier<AssistantState> {
             noDraw: noDraw,
             ask: r.ask,
             usage: usage,
+            sent: r.transcript,
           ),
         ],
         running: false,
@@ -1883,7 +1888,11 @@ class AssistantController extends Notifier<AssistantState> {
       }
       return false;
     }
-    final s = ArchivedSession(id: _nextArchiveId(), msgs: cur, at: cur.last.at);
+    final s = ArchivedSession(
+      id: _nextArchiveId(),
+      msgs: _archived(cur),
+      at: cur.last.at,
+    );
     _set(
       state.copyWith(
         msgs: const [],
@@ -1916,7 +1925,11 @@ class AssistantController extends Notifier<AssistantState> {
     if (cur.any((m) => m.role == MsgRole.user)) {
       rest.insert(
         0,
-        ArchivedSession(id: _nextArchiveId(), msgs: cur, at: cur.last.at),
+        ArchivedSession(
+          id: _nextArchiveId(),
+          msgs: _archived(cur),
+          at: cur.last.at,
+        ),
       );
     }
     _set(
@@ -1931,6 +1944,12 @@ class AssistantController extends Notifier<AssistantState> {
       ),
     );
   }
+
+  /// 存进历史的那份不带原样往返([AssistantMsg.sent]):每轮几千字,30 段攒下来存档
+  /// 好几兆;翻回来接着聊时照旧拼,只是第一轮读不到缓存。
+  static List<AssistantMsg> _archived(List<AssistantMsg> msgs) => [
+    for (final m in msgs) m.sent.isEmpty ? m : m.copyWith(sent: const []),
+  ];
 
   void deleteSession(int id) => _set(
     state.copyWith(
