@@ -482,6 +482,10 @@ class _Turn {
     // 每一跳的思考都留着:查资料那几跳里想的(「先查一下这个角色」)和最后一跳一样
     // 是这一轮怎么想出来的,只留最后一跳就看不出它为什么去查
     final thoughts = <String>[];
+    // 查资料那几跳里调工具之前说的话(「我先查一下日奈的睡衣设定」)。以前只留最后一跳的
+    // 正文:边写边显示时这句写出来又被下一跳顶掉,收尾后也找不到 —— 看着像少了一条消息。
+    // 现在接在回复前面,和思考一样一跳跳攒着
+    final said = <String>[];
     while (true) {
       if (abort?.aborted == true) return;
       final hopStart = trace?.sinceStart() ?? 0;
@@ -515,7 +519,12 @@ class _Turn {
           // 关着逐字显示时一帧都不推:气泡老老实实转圈到出结果。
           // 内容没变的帧(只带用量、心跳)不重复推
           if (live) {
-            final delta = liveDeltaOf(c);
+            final now = liveDeltaOf(c);
+            // 前面几跳说过的、想过的接在前头,下一跳开写时不清屏
+            final delta = AgentDelta(
+              text: _paras([...said, now.text]),
+              reasoning: _paras([...thoughts, now.reasoning]),
+            );
             if (delta.text != lastLiveText ||
                 delta.reasoning != lastLiveReasoning) {
               lastLiveText = delta.text;
@@ -571,7 +580,7 @@ class _Turn {
         yield AgentDone(
           _finish(
             // 问的那一轮不出图:答案回来再画
-            ParsedReply(parsed.reply, null, parsed.repairs),
+            ParsedReply(_paras([...said, parsed.reply]), null, parsed.repairs),
             reasoning: [
               for (final t in thoughts)
                 if (t.isNotEmpty) t,
@@ -586,6 +595,7 @@ class _Turn {
         if (rounds < req.maxToolRounds) {
           rounds++;
           thoughts.add(think);
+          said.add(streamView(raw).body);
           msgs.add((role: 'assistant', content: raw, images: const []));
           hop['tool_calls'] = [
             for (final c in calls.calls) {'name': c.name, 'arguments': c.args},
@@ -650,7 +660,13 @@ class _Turn {
       // 被判拒绝重掷掉的那几跳不算:那段回复已经扔了,它的思考跟着扔
       yield AgentDone(
         _finish(
-          parsed,
+          said.isEmpty
+              ? parsed
+              : ParsedReply(
+                  _paras([...said, parsed.reply]),
+                  parsed.draw,
+                  parsed.repairs,
+                ),
           // 跳与跳之间空一行
           reasoning: [
             for (final t in thoughts)
@@ -888,6 +904,12 @@ void _mergeResources(
     (into[e.key] ??= {}).addAll(e.value);
   }
 }
+
+/// 几段话拼成一段:各自去掉首尾空白,空的不要,段与段之间空一行。
+String _paras(List<String> parts) => [
+  for (final p in parts)
+    if (p.trim().isNotEmpty) p.trim(),
+].join('\n\n');
 
 String _clip(String s) => s.length > AgentFailure.kMaxBody
     ? '${s.substring(0, AgentFailure.kMaxBody)}…'
