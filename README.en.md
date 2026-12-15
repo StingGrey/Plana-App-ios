@@ -32,9 +32,6 @@
 - **Tag completion & translation** Search tags and characters in Chinese or English; candidates come with Danbooru summaries
   and aliases, and tags are translated into Chinese automatically
 
-- **Background generation (Android)** Generation keeps going when the app is in the background, with progress pinned in the notification
-  shade and shown as a Live Update / status bar chip on Android 16
-
 - **iOS edition** Core generation, gallery, libraries and import / export all work; from iOS 26, loops, the queue,
   assistant batches and on-device upscaling keep running in the background, with progress on the Lock Screen and in the
   Dynamic Island
