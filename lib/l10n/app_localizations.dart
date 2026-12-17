@@ -8500,6 +8500,12 @@ abstract class AppLocalizations {
   /// **'自动'**
   String get thinkAuto;
 
+  /// No description provided for @thinkMinimal.
+  ///
+  /// In zh, this message translates to:
+  /// **'极低'**
+  String get thinkMinimal;
+
   /// No description provided for @thinkLow.
   ///
   /// In zh, this message translates to:
@@ -8523,6 +8529,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'超高'**
   String get thinkUltra;
+
+  /// No description provided for @thinkMax.
+  ///
+  /// In zh, this message translates to:
+  /// **'最高'**
+  String get thinkMax;
 
   /// No description provided for @importReplaceMain.
   ///
@@ -8626,29 +8638,17 @@ abstract class AppLocalizations {
   /// **'模型 {secs} 秒内没有回复'**
   String modelNoReplyIn(String secs);
 
-  /// No description provided for @thinkNoOffFormat.
-  ///
-  /// In zh, this message translates to:
-  /// **'该格式没有「关闭」档,按最低档发送'**
-  String get thinkNoOffFormat;
-
-  /// No description provided for @thinkNoUltraFormat.
-  ///
-  /// In zh, this message translates to:
-  /// **'该格式没有「超高」档,按「高」发送'**
-  String get thinkNoUltraFormat;
-
   /// No description provided for @thinkNoOffModel.
   ///
   /// In zh, this message translates to:
   /// **'该模型不能关闭思考,按「低」发送'**
   String get thinkNoOffModel;
 
-  /// No description provided for @thinkNoUltraModel.
+  /// No description provided for @thinkFormatFallback.
   ///
   /// In zh, this message translates to:
-  /// **'该模型没有「超高」档,按「高」发送'**
-  String get thinkNoUltraModel;
+  /// **'该格式没有「{from}」档,按「{to}」发送'**
+  String thinkFormatFallback(String from, String to);
 
   /// No description provided for @replyUnreadable.
   ///
@@ -9823,7 +9823,7 @@ abstract class AppLocalizations {
   /// No description provided for @thinkDepthNote.
   ///
   /// In zh, this message translates to:
-  /// **'并非所有模型都支持深度调整,请参考模型和提供商的文档。'**
+  /// **'每一档都照原样发给模型,不按模型删档。模型不认某一档时服务方会报错,换一档就好。'**
   String get thinkDepthNote;
 
   /// No description provided for @naiStatusLine.

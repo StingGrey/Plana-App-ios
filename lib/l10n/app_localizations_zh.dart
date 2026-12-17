@@ -4840,6 +4840,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get thinkAuto => '自动';
 
   @override
+  String get thinkMinimal => '极低';
+
+  @override
   String get thinkLow => '低';
 
   @override
@@ -4850,6 +4853,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get thinkUltra => '超高';
+
+  @override
+  String get thinkMax => '最高';
 
   @override
   String get importReplaceMain => '替换主体';
@@ -4911,16 +4917,12 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get thinkNoOffFormat => '该格式没有「关闭」档,按最低档发送';
-
-  @override
-  String get thinkNoUltraFormat => '该格式没有「超高」档,按「高」发送';
-
-  @override
   String get thinkNoOffModel => '该模型不能关闭思考,按「低」发送';
 
   @override
-  String get thinkNoUltraModel => '该模型没有「超高」档,按「高」发送';
+  String thinkFormatFallback(String from, String to) {
+    return '该格式没有「$from」档,按「$to」发送';
+  }
 
   @override
   String get replyUnreadable => '接口有响应,但没读出回复内容,检查格式是否选对';
@@ -5576,7 +5578,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get adjustThinkDepth => '调整模型思考深度';
 
   @override
-  String get thinkDepthNote => '并非所有模型都支持深度调整,请参考模型和提供商的文档。';
+  String get thinkDepthNote => '每一档都照原样发给模型,不按模型删档。模型不认某一档时服务方会报错,换一档就好。';
 
   @override
   String naiStatusLine(String state) {

@@ -21,6 +21,10 @@ const _key = 'assistant_settings';
 /// 思考等级。当前模型调得了才随请求发出(见 `LlmCapabilities.thinking`)。
 /// **声明顺序即滑杆顺序**(关 → 自动 → 由低到高),别乱动。
 /// 落盘存的是 `name` 不是序号,所以将来插一档不会把老存档串位。
+///
+/// 档位是各家旋钮的并集,**不按模型删档**:选了哪档就按哪档发,模型不认由服务方
+/// 报错,用户自己往下挪一档。只有整个格式都没有的那档(Claude 没有 minimal、
+/// Gemini 档位制没有 max)才就近换,并在滑杆上说一声(见 `LlmProvider.thinkNote`)。
 enum ThinkLevel {
   /// 明确关掉思考。会思考的模型上能省一大截时间和钱。
   off,
@@ -28,23 +32,40 @@ enum ThinkLevel {
   /// 不发这个字段,用模型/服务方自己的默认。
   auto,
 
+  /// OpenAI / Gemini 3 的 minimal:还在想,但只想一点点。
+  minimal,
+
   low,
   medium,
   high,
 
-  /// 比「高」再往上一档。三家里只有给 token 预算的那两家真有这一档,
-  /// OpenAI 的 `reasoning_effort` 封顶就是 high。
-  ultra,
+  /// 比「高」再往上一档(各家叫 xhigh)。老存档里叫 `ultra`,读的时候换过来。
+  xhigh,
+
+  /// 拉满(Claude、OpenAI 的 max;给预算的那几家给到最大)。
+  max,
 }
 
 String thinkLevelLabel(ThinkLevel l) => switch (l) {
   ThinkLevel.off => l10nNow.thinkOff,
   ThinkLevel.auto => l10nNow.thinkAuto,
+  ThinkLevel.minimal => l10nNow.thinkMinimal,
   ThinkLevel.low => l10nNow.thinkLow,
   ThinkLevel.medium => l10nNow.thinkMedium,
   ThinkLevel.high => l10nNow.thinkHigh,
-  ThinkLevel.ultra => l10nNow.thinkUltra,
+  ThinkLevel.xhigh => l10nNow.thinkUltra,
+  ThinkLevel.max => l10nNow.thinkMax,
 };
+
+/// 整个格式都没有这一档时,滑杆下面那句「没有 X 档,按 Y 发送」。
+String thinkFormatFallback(ThinkLevel from, ThinkLevel to) =>
+    l10nNow.thinkFormatFallback(thinkLevelLabel(from), thinkLevelLabel(to));
+
+/// 存档里的名字 → 档位。`ultra` 是 [ThinkLevel.xhigh] 的旧名;认不出的回落自动,
+/// 不能瞎选一档替用户花钱。
+ThinkLevel thinkLevelFromName(Object? name) => name == 'ultra'
+    ? ThinkLevel.xhigh
+    : ThinkLevel.values.asNameMap()[name] ?? ThinkLevel.auto;
 
 String sectionImportLabel(SectionImport m) => switch (m) {
   SectionImport.main => l10nNow.importReplaceMain,
@@ -261,8 +282,7 @@ class AssistantSettings {
         // alwaysCanvas 是它的旧名(那会儿还连着读画布)。老存档里开着的,
         // 保留它「自动导入」那一半 —— 读那一半已经不存在了。
         autoImport: j['autoImport'] == true || j['alwaysCanvas'] == true,
-        thinkLevel:
-            ThinkLevel.values.asNameMap()[j['thinkLevel']] ?? ThinkLevel.auto,
+        thinkLevel: thinkLevelFromName(j['thinkLevel']),
         noDraw: j['noDraw'] == true,
         // 缺键 = 老存档,按开算:新行为更好,不必等用户自己去翻设置
         stream: j['stream'] != false,

@@ -3091,10 +3091,12 @@ void main() {
       expect(ThinkLevel.values, [
         ThinkLevel.off,
         ThinkLevel.auto,
+        ThinkLevel.minimal,
         ThinkLevel.low,
         ThinkLevel.medium,
         ThinkLevel.high,
-        ThinkLevel.ultra,
+        ThinkLevel.xhigh,
+        ThinkLevel.max,
       ]);
     });
 
@@ -3130,18 +3132,17 @@ void main() {
       );
     });
 
-    test('OpenAI:reasoning_effort 档位字符串,两头各自封顶', () {
-      expect(_llm(AgentApiFormat.openai).thinkFields(ThinkLevel.low), {
-        'reasoning_effort': 'low',
-      });
-      // 它没有「关」,minimal 是最低;也没有「超高」,high 是最高
-      expect(_llm(AgentApiFormat.openai).thinkFields(ThinkLevel.off), {
-        'reasoning_effort': 'minimal',
-      });
-      expect(
-        _llm(AgentApiFormat.openai).thinkFields(ThinkLevel.ultra),
-        _llm(AgentApiFormat.openai).thinkFields(ThinkLevel.high),
-      );
+    test('OpenAI:reasoning_effort 每档原样发,不封顶', () {
+      String effort(ThinkLevel l) =>
+          _llm(AgentApiFormat.openai).thinkFields(l)['reasoning_effort']
+              as String;
+      expect(effort(ThinkLevel.off), 'none');
+      expect(effort(ThinkLevel.minimal), 'minimal');
+      expect(effort(ThinkLevel.low), 'low');
+      expect(effort(ThinkLevel.medium), 'medium');
+      expect(effort(ThinkLevel.high), 'high');
+      expect(effort(ThinkLevel.xhigh), 'xhigh');
+      expect(effort(ThinkLevel.max), 'max');
     });
 
     test('Gemini 2.x:thinkingBudget,关掉是 0 而不是不发', () {
@@ -3160,9 +3161,20 @@ void main() {
       expect(cfg(ThinkLevel.off).containsKey('includeThoughts'), isFalse);
       expect(cfg(ThinkLevel.high)['includeThoughts'], isTrue);
       // 越往上给得越多,而且真的要递增 —— 两档撞在一起等于白给一档
-      expect(budget(ThinkLevel.low), lessThan(budget(ThinkLevel.medium)));
-      expect(budget(ThinkLevel.medium), lessThan(budget(ThinkLevel.high)));
-      expect(budget(ThinkLevel.high), lessThan(budget(ThinkLevel.ultra)));
+      var prev = 0;
+      for (final l in [
+        ThinkLevel.minimal,
+        ThinkLevel.low,
+        ThinkLevel.medium,
+        ThinkLevel.high,
+        ThinkLevel.xhigh,
+        ThinkLevel.max,
+      ]) {
+        expect(budget(l), greaterThan(prev), reason: l.name);
+        prev = budget(l);
+      }
+      // 「最高」给到 2.5 Pro 的上限
+      expect(budget(ThinkLevel.max), 32768);
     });
 
     test('Gemini 3 / 4:thinkingLevel,不发预算,没有的档就近落', () {
@@ -3175,20 +3187,25 @@ void main() {
         return cfg['thinkingLevel'] as String?;
       }
 
+      // 不按模型删档:Carbon 不认 XHIGH、Gemini 4 不认 MINIMAL,照发,由 Google 报错
       for (final m in [
         'gemini-4-argon',
         'models/gemini-4-carbon',
+        'gemini-4-neon',
+        'gemini-4-hydrogen',
         'gemini-3.7-flash',
         'gemini-flash-latest',
       ]) {
+        expect(level(m, ThinkLevel.minimal), 'MINIMAL', reason: m);
         expect(level(m, ThinkLevel.low), 'LOW', reason: m);
         expect(level(m, ThinkLevel.medium), 'MEDIUM', reason: m);
         expect(level(m, ThinkLevel.high), 'HIGH', reason: m);
-        // 没有「关」也不用 MINIMAL,落到 LOW;没有 XHIGH,落到 HIGH
+        expect(level(m, ThinkLevel.xhigh), 'XHIGH', reason: m);
+        // 档位制整个没有的两档就近落:「关」不用 MINIMAL(Gemini 4 上是 400),
+        // 落到 LOW;没有 MAX,落到 XHIGH
         expect(level(m, ThinkLevel.off), 'LOW', reason: m);
-        expect(level(m, ThinkLevel.ultra), 'HIGH', reason: m);
+        expect(level(m, ThinkLevel.max), 'XHIGH', reason: m);
       }
-      expect(level('gemini-4-hydrogen', ThinkLevel.ultra), 'XHIGH');
     });
 
     test('认代:2.x 及更早给预算,3 及以后给档位,认不出的按预算', () {
@@ -3212,17 +3229,25 @@ void main() {
       );
       final carbon = ep(AgentApiFormat.google, 'gemini-4-carbon');
       expect(llmProviderFor(carbon).thinkNote(ThinkLevel.off), isNotNull);
-      expect(llmProviderFor(carbon).thinkNote(ThinkLevel.ultra), isNotNull);
+      expect(llmProviderFor(carbon).thinkNote(ThinkLevel.max), isNotNull);
+      // 不按模型换档:Carbon 不认 XHIGH 也照发,不提示
+      expect(llmProviderFor(carbon).thinkNote(ThinkLevel.xhigh), isNull);
+      expect(llmProviderFor(carbon).thinkNote(ThinkLevel.minimal), isNull);
       expect(llmProviderFor(carbon).thinkNote(ThinkLevel.high), isNull);
       expect(llmProviderFor(carbon).thinkNote(ThinkLevel.auto), isNull);
-      final hydrogen = ep(AgentApiFormat.google, 'gemini-4-hydrogen');
-      expect(llmProviderFor(hydrogen).thinkNote(ThinkLevel.ultra), isNull);
       final old = ep(AgentApiFormat.google, 'gemini-2.5-flash');
       expect(llmProviderFor(old).thinkNote(ThinkLevel.off), isNull);
+      expect(llmProviderFor(old).thinkNote(ThinkLevel.max), isNull);
+      // OpenAI 每档都有,一句都不用说
       final gpt = ep(AgentApiFormat.openai, 'gpt-5');
-      expect(llmProviderFor(gpt).thinkNote(ThinkLevel.ultra), isNotNull);
+      for (final l in ThinkLevel.values) {
+        expect(llmProviderFor(gpt).thinkNote(l), isNull, reason: l.name);
+      }
       final claude = ep(AgentApiFormat.anthropic, 'claude');
       expect(llmProviderFor(claude).thinkNote(ThinkLevel.off), isNull);
+      expect(llmProviderFor(claude).thinkNote(ThinkLevel.max), isNull);
+      // Claude 没有 minimal
+      expect(llmProviderFor(claude).thinkNote(ThinkLevel.minimal), isNotNull);
     });
 
     test('Gemini 的思考摘要不算正文', () {
@@ -3254,7 +3279,8 @@ void main() {
         ThinkLevel.low,
         ThinkLevel.medium,
         ThinkLevel.high,
-        ThinkLevel.ultra,
+        ThinkLevel.xhigh,
+        ThinkLevel.max,
       ]) {
         final t =
             _llm(AgentApiFormat.anthropic, legacy).thinkFields(l)['thinking']
@@ -3269,10 +3295,17 @@ void main() {
     });
 
     test('存得下也读得回来,老存档自动档', () {
-      const s = AssistantSettings(thinkLevel: ThinkLevel.ultra);
+      for (final l in ThinkLevel.values) {
+        expect(
+          AssistantSettings.fromJson(AssistantSettings(thinkLevel: l).toJson())
+              .thinkLevel,
+          l,
+        );
+      }
+      // 「超高」老名字叫 ultra
       expect(
-        AssistantSettings.fromJson(s.toJson()).thinkLevel,
-        ThinkLevel.ultra,
+        AssistantSettings.fromJson(const {'thinkLevel': 'ultra'}).thinkLevel,
+        ThinkLevel.xhigh,
       );
       expect(AssistantSettings.fromJson(const {}).thinkLevel, ThinkLevel.auto);
       // 认不出的值回落自动,不能瞎选一档替用户花钱

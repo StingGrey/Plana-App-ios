@@ -1,5 +1,5 @@
 import '../../../l10n/l10n.dart';
-import '../assistant_settings.dart' show ThinkLevel;
+import '../assistant_settings.dart' show ThinkLevel, thinkFormatFallback;
 import '../domain/agent_event.dart' show AgentFailure;
 import 'http_provider.dart';
 import 'llm_provider.dart';
@@ -33,9 +33,6 @@ GeminiThinking geminiThinkingOf(String model) {
 
 /// 2.5 按预算发,但默认就在想。
 final _gemini25 = RegExp(r'gemini-2\.5', caseSensitive: false);
-
-/// 只有 Gemini 4 Hydrogen 有 XHIGH。
-bool _hasXHigh(String model) => model.toLowerCase().contains('hydrogen');
 
 /// 被拒的报错像是冲着安全设置来的(老模型不认 `OFF`、中转不认这个字段)。
 final _safetyError = RegExp(r'safety|threshold|harm', caseSensitive: false);
@@ -117,8 +114,11 @@ class GeminiProvider extends HttpLlmProvider {
     String error,
   ) => geminiSafetyRetry(body, status, error);
 
-  /// 3 及以后给档位,并且始终带 `includeThoughts` 让流里有思考摘要可显示;没有「关」,
-  /// 落到 LOW;XHIGH 只有 Hydrogen 有。2.x 给预算,「关」是预算 0。
+  /// 3 及以后给档位,并且始终带 `includeThoughts` 让流里有思考摘要可显示。
+  /// 档位不按模型删:MINIMAL 只有 3.x Flash 认、XHIGH 只有 Neon / Hydrogen 认,
+  /// 别的模型选了由 Google 报错。整个档位制都没有的两档就近落:「关」落到 LOW
+  /// (MINIMAL 在 Gemini 4 上是 400,关掉思考的人不该因此整条失败),「最高」落到
+  /// XHIGH。2.x 给预算,「关」是预算 0。
   @override
   Map<String, dynamic> thinkFields(ThinkLevel level) {
     if (geminiThinkingOf(endpoint.model) == GeminiThinking.level) {
@@ -128,9 +128,10 @@ class GeminiProvider extends HttpLlmProvider {
             'includeThoughts': true,
             if (level != ThinkLevel.auto)
               'thinkingLevel': switch (level) {
+                ThinkLevel.minimal => 'MINIMAL',
                 ThinkLevel.medium => 'MEDIUM',
                 ThinkLevel.high => 'HIGH',
-                ThinkLevel.ultra => _hasXHigh(endpoint.model) ? 'XHIGH' : 'HIGH',
+                ThinkLevel.xhigh || ThinkLevel.max => 'XHIGH',
                 _ => 'LOW',
               },
           },
@@ -150,13 +151,7 @@ class GeminiProvider extends HttpLlmProvider {
     return {
       'generationConfig': {
         'thinkingConfig': {
-          'thinkingBudget': switch (level) {
-            ThinkLevel.off => 0,
-            ThinkLevel.low => 1024,
-            ThinkLevel.high => 16384,
-            ThinkLevel.ultra => 24576,
-            _ => 8192,
-          },
+          'thinkingBudget': thinkBudget(level),
           if (level != ThinkLevel.off) 'includeThoughts': true,
         },
       },
@@ -168,8 +163,7 @@ class GeminiProvider extends HttpLlmProvider {
     if (geminiThinkingOf(endpoint.model) != GeminiThinking.level) return null;
     return switch (level) {
       ThinkLevel.off => l10nNow.thinkNoOffModel,
-      ThinkLevel.ultra when !_hasXHigh(endpoint.model) =>
-        l10nNow.thinkNoUltraModel,
+      ThinkLevel.max => thinkFormatFallback(ThinkLevel.max, ThinkLevel.xhigh),
       _ => null,
     };
   }

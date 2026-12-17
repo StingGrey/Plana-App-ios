@@ -1,5 +1,5 @@
 import '../../../l10n/l10n.dart';
-import '../assistant_settings.dart' show ThinkLevel;
+import '../assistant_settings.dart' show ThinkLevel, thinkFormatFallback;
 import '../domain/agent_event.dart' show AgentFailure;
 import 'http_provider.dart';
 import 'llm_provider.dart';
@@ -44,7 +44,7 @@ class AnthropicProvider extends HttpLlmProvider {
     'model': endpoint.model,
     // 必填,没有「不限」。老模型开了思考还得大于思考预算(预算是从它里面切出去的);
     // 新模型(自适应思考)想多少由它自己定,同样从这里面扣,给少了会想到一半被截断
-    'max_tokens': _legacy ? 4096 + _budget(r.think) : 16000,
+    'max_tokens': _legacy ? 4096 + _budget(r.think) : _maxTokens(r.think),
     // 系统提示整段一个缓存点:规则、工具层、出图格式几千上万字,模式不变就逐字不变
     if (r.system.isNotEmpty)
       'system': [
@@ -90,13 +90,25 @@ class AnthropicProvider extends HttpLlmProvider {
     return blocks;
   }
 
-  /// 老模型的思考预算(token)。0 = 不开;下限是它自己规定的 1024。
+  /// 老模型的思考预算(token)。0 = 不开;下限是它自己规定的 1024,所以「极低」和
+  /// 「低」一样(见 [thinkNote])。最高那档加上 4096 的正文也压在 32000 以内 ——
+  /// Opus 4 / 4.1 输出上限就是 32000,再多整条请求被拒。
   static int _budget(ThinkLevel l) => switch (l) {
     ThinkLevel.auto || ThinkLevel.off => 0,
-    ThinkLevel.low => 1024,
+    ThinkLevel.minimal || ThinkLevel.low => 1024,
     ThinkLevel.medium => 4096,
     ThinkLevel.high => 8192,
-    ThinkLevel.ultra => 16384,
+    ThinkLevel.xhigh => 16384,
+    ThinkLevel.max => 24576,
+  };
+
+  /// 新模型的 max_tokens。自适应思考的思考也算在这里面,力度拉到 xhigh / max 时
+  /// 16000 常常没写正文就先撞顶(`stop_reason: max_tokens`),这两档放宽。
+  /// 4.6 起输出上限都在 64000 以上,流式发不怕超时。
+  static int _maxTokens(ThinkLevel l) => switch (l) {
+    ThinkLevel.max => 64000,
+    ThinkLevel.xhigh => 32000,
+    _ => 16000,
   };
 
   /// 老模型「关」「自动」都是不带 thinking 字段(它们默认不想)。
@@ -125,10 +137,12 @@ class AnthropicProvider extends HttpLlmProvider {
       _ => {
         'thinking': adaptive,
         'output_config': {
+          // 不按模型删档:4.6 不认 xhigh、老中转不认 max,由服务方报错
           'effort': switch (level) {
-            ThinkLevel.low => 'low',
+            ThinkLevel.minimal || ThinkLevel.low => 'low',
             ThinkLevel.medium => 'medium',
             ThinkLevel.high => 'high',
+            ThinkLevel.xhigh => 'xhigh',
             _ => 'max',
           },
         },
@@ -136,13 +150,18 @@ class AnthropicProvider extends HttpLlmProvider {
     };
   }
 
+  /// Claude 没有 minimal,最低就是 low(老模型预算下限也落在同一处)。
   @override
-  String? thinkNote(ThinkLevel level) =>
-      level == ThinkLevel.off &&
-          !_legacy &&
-          _claudeAlwaysThinks.hasMatch(endpoint.model)
-      ? l10nNow.thinkNoOffModel
-      : null;
+  String? thinkNote(ThinkLevel level) => switch (level) {
+    ThinkLevel.off
+        when !_legacy && _claudeAlwaysThinks.hasMatch(endpoint.model) =>
+      l10nNow.thinkNoOffModel,
+    ThinkLevel.minimal => thinkFormatFallback(
+      ThinkLevel.minimal,
+      ThinkLevel.low,
+    ),
+    _ => null,
+  };
 
   /// `text_delta` / `thinking_delta`;`message_delta` 这类也带 delta,但不带字。
   @override
