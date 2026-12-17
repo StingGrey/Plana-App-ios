@@ -9,7 +9,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show HttpDate, WebSocket;
+import 'dart:io' show HttpDate, SocketException, WebSocket;
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -29,10 +29,12 @@ class TtsAudio {
 }
 
 /// 合成或拉音色失败。[message] 直接给用户看:优先用接口自己的报错原文。
+/// [retryable]:超时、限流、服务端 5xx、连接断了这类再试一次多半就好的。
 class TtsException implements Exception {
-  const TtsException(this.message);
+  const TtsException(this.message, {this.retryable = false});
 
   final String message;
+  final bool retryable;
 
   @override
   String toString() => message;
@@ -47,8 +49,13 @@ class TtsVoice {
   final String note;
 }
 
-const _timeout = Duration(seconds: 60);
+/// 一次 HTTP 合成最多等多久。Gemini、gpt-audio 这类整段生成完才回,长一点的段要几十秒。
+const _timeout = Duration(seconds: 90);
 const _connectTimeout = Duration(seconds: 15);
+
+/// WebSocket 那几家边合成边回:隔这么久一条都没来算卡住;总时长另有上限。
+const _wsIdle = Duration(seconds: 30);
+const _wsTimeout = Duration(seconds: 180);
 
 /// 让 Realtime / gpt-audio 这类「会说话的对话模型」只照念、不接话。
 const _verbatimPrompt =
@@ -83,7 +90,7 @@ Future<TtsAudio> synthesize(
     if (audio.bytes.isEmpty) throw TtsException(l10nNow.ttsErrNoAudio);
     return audio;
   } on TimeoutException {
-    throw TtsException(l10nNow.ttsErrTimeout);
+    throw TtsException(l10nNow.ttsErrTimeout, retryable: true);
   }
 }
 
@@ -172,7 +179,10 @@ String? _errorOf(Object? j) {
   return null;
 }
 
-Never _fail(http.Response r) => throw TtsException(_errorText(r));
+Never _fail(http.Response r) => throw TtsException(
+  _errorText(r),
+  retryable: r.statusCode == 408 || r.statusCode == 429 || r.statusCode >= 500,
+);
 
 /// 直接回音频字节的那几家:2xx 且不是 JSON 才算拿到音频。
 TtsAudio _audioBody(http.Response r, String type) {
@@ -295,10 +305,21 @@ Future<void> _wsRun(
   Future<void>? cancel,
 }) {
   final done = Completer<void>();
+  Timer? idle;
+  void arm() {
+    idle?.cancel();
+    idle = Timer(_wsIdle, () {
+      if (done.isCompleted) return;
+      done.completeError(TtsException(l10nNow.ttsErrTimeout, retryable: true));
+    });
+  }
+
+  arm();
   late final StreamSubscription<dynamic> sub;
   sub = ws.listen(
     (raw) {
       if (done.isCompleted) return;
+      arm();
       try {
         final msg = raw is String ? jsonDecode(raw) : null;
         if (onMessage(msg)) done.complete();
@@ -307,7 +328,9 @@ Future<void> _wsRun(
       }
     },
     onError: (Object e, StackTrace st) {
-      if (!done.isCompleted) done.completeError(TtsException('$e'), st);
+      if (!done.isCompleted) {
+        done.completeError(TtsException('$e', retryable: true), st);
+      }
     },
     onDone: () {
       if (done.isCompleted) return;
@@ -317,6 +340,8 @@ Future<void> _wsRun(
           why != null && why.isNotEmpty
               ? why
               : 'WebSocket closed (${ws.closeCode ?? '-'})',
+          // 没说原因就断了:多半是网络或服务端抖了一下
+          retryable: why == null || why.isEmpty,
         ),
       );
     },
@@ -327,7 +352,8 @@ Future<void> _wsRun(
       if (!done.isCompleted) done.completeError(const TtsException('cancel'));
     }),
   );
-  return done.future.timeout(_timeout).whenComplete(() {
+  return done.future.timeout(_wsTimeout).whenComplete(() {
+    idle?.cancel();
     unawaited(sub.cancel());
     unawaited(ws.close().catchError((_) {}));
   });
@@ -343,7 +369,11 @@ Future<WebSocket> _wsConnect(String url, {Map<String, String>? headers}) async {
     rethrow;
   } on Exception catch (e) {
     // 握手被拒(401、地址不对)时的报错里带整条 URL,讯飞那条有签名:去掉查询串
-    throw TtsException('$e'.replaceAll(RegExp(r'\?[^\s\x27"]*'), ''));
+    throw TtsException(
+      '$e'.replaceAll(RegExp(r'\?[^\s\x27"]*'), ''),
+      // 连不上(断网、DNS)再试一次;握手被拒(Key 不对)试了也白试
+      retryable: e is SocketException,
+    );
   }
 }
 

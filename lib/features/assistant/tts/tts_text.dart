@@ -4,20 +4,31 @@
 /// 念一串 `1girl, solo, long_hair` 只是噪音;链接只念文字、裸网址不念;标题井号、列表符号、
 /// 加粗星号、表格竖线、emoji 一律去掉。
 ///
-/// 切段是为了**开口快**:整段几百字一起合成要等好几秒,先把第一句送去,边放边合成下一段。
-/// 第一段尽量短([splitForSpeech] 的 `first`),后面的段按各家单次上限([ttsMaxChars])装满。
+/// 切段是为了**开口快、不卡住**:整段几百字一起合成要等好几秒,先把第一句送去,边放边合成
+/// 下一段。段长上限从 `first` 起每段翻一倍,到 [ttsMaxChars] 封顶:下一段大约是正在放的
+/// 这段的两倍长,合成速度有朗读速度的两倍左右就接得上,不会放一句停半天。
+/// 封顶也压得比各家单次上限低得多 —— 一段塞八百字,Gemini、Realtime 这类整段生成完才回的
+/// 要等一两分钟,中途网络一抖整段白费;短段失败了重试也快。
 library;
 
 import 'tts_config.dart';
 
-/// 各家单次请求的文字上限(按字符数,留了余量)。腾讯云最紧:中文 150 字。
+/// 一段最多几个字。腾讯云单次上限最紧(中文 150 字);Gemini、Realtime、gpt-audio
+/// 这类「会说话的模型」生成慢,段再短一点;系统语音不花钱也不用等,切段只为能上一句下一句。
 int ttsMaxChars(TtsService s) => switch (s.format) {
   TtsFormat.tencent => 140,
-  TtsFormat.dashscope => 500,
-  TtsFormat.openai when s.model.startsWith('gpt-realtime') => 600,
-  TtsFormat.gemini => 800,
-  _ => 1000,
+  TtsFormat.openai when ttsSlowModel(s.model) => 200,
+  TtsFormat.gemini || TtsFormat.dashscope => 240,
+  TtsFormat.system => 200,
+  _ => 300,
 };
+
+/// 走对话模型出声的 OpenAI 那几个(Realtime、gpt-audio):整段想完才说,慢。
+bool ttsSlowModel(String model) {
+  final m = model.trim().toLowerCase();
+  return m.startsWith('gpt-realtime') ||
+      (m.contains('audio') && !m.contains('tts'));
+}
 
 // 没收尾的代码块(回复写到一半)一路吞到结尾。Dart 的正则没有 \Z,用 $(?![\s\S])。
 final _fence = RegExp(
@@ -92,12 +103,15 @@ final _sentence = RegExp(
 /// 句中可以断开的地方(一句太长、装不进一段时用)。
 final _clause = RegExp(r'[^，、,：:]*[，、,：:]?');
 
-/// 按句切成一段段:每段不超过 [max] 个字;第一段尽量不超过 [first],开口快。
-/// 一句本身就超长的先按逗号断,还不行就硬切。
-List<String> splitForSpeech(String text, {int max = 1000, int first = 90}) {
+/// 按句切成一段段:第一段尽量不超过 [first](开口快),之后每段上限翻一倍,
+/// 到 [max] 封顶。一句本身就超长的先按逗号断,还不行就硬切。
+List<String> splitForSpeech(String text, {int max = 300, int first = 60}) {
   final out = <String>[];
   final buf = StringBuffer();
-  int limit() => out.isEmpty ? (first < max ? first : max) : max;
+  int limit() {
+    final n = out.length < 20 ? first << out.length : max;
+    return n < max ? n : max;
+  }
 
   void flush() {
     final s = buf.toString().trim();
@@ -108,7 +122,9 @@ List<String> splitForSpeech(String text, {int max = 1000, int first = 90}) {
   void add(String piece) {
     final p = piece.trim();
     if (p.isEmpty) return;
-    if (buf.isNotEmpty && buf.length + p.length + 1 > limit()) flush();
+    // 接在英文后面要补一个空格;中日文直接接
+    final gap = buf.isNotEmpty && !_cjkEnd(buf.toString()) ? 1 : 0;
+    if (buf.isNotEmpty && buf.length + gap + p.length > limit()) flush();
     if (p.length <= limit()) {
       if (buf.isNotEmpty && !_cjkEnd(buf.toString())) buf.write(' ');
       buf.write(p);

@@ -8170,4 +8170,30 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ttsErrPlatform => 'Reading aloud isn\'t supported on this device';
+
+  @override
+  String get ttsPause => 'Pause reading';
+
+  @override
+  String get ttsResume => 'Resume reading';
+
+  @override
+  String get ttsPrevious => 'Previous sentence';
+
+  @override
+  String get ttsNext => 'Next sentence';
+
+  @override
+  String ttsSpeed(String rate) {
+    return 'Speed $rate';
+  }
+
+  @override
+  String get ttsRetry => 'This part didn\'t come through. Tap play to retry.';
+
+  @override
+  String get ttsRetryShort => 'Retry this part';
+
+  @override
+  String get ttsProgress => 'Reading progress';
 }

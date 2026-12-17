@@ -1036,7 +1036,8 @@ class _TtsFormState extends ConsumerState<_TtsForm> {
                     dimension: 16,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
-                  TtsPhase.playing => const Icon(
+                  // 试听切到后台就停,不会停在暂停上;这里只为穷举
+                  TtsPhase.playing || TtsPhase.paused => const Icon(
                     Icons.stop_rounded,
                     key: ValueKey(2),
                     size: 18,

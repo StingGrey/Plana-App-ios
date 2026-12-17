@@ -83,13 +83,21 @@ void main() {
           model: 'gpt-realtime-2.1-mini',
         ),
       ),
-      600,
+      200,
     );
     expect(
       ttsMaxChars(
         const TtsService(id: 'a', format: TtsFormat.openai, model: 'tts-1'),
       ),
-      1000,
+      300,
     );
+  });
+
+  test('段长从短到长翻倍,到封顶为止', () {
+    final text = List.filled(80, '一二三四五六七八九。').join();
+    final parts = splitForSpeech(text, max: 100, first: 20);
+    expect(parts.take(4).map((p) => p.length), [20, 40, 80, 100]);
+    expect(parts.skip(3).every((p) => p.length <= 100), isTrue);
+    expect(parts.join(), text);
   });
 }

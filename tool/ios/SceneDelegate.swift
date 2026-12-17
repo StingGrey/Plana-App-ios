@@ -1534,6 +1534,10 @@ final class SpeechBridge: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDe
   private var pending: FlutterResult?
   private var release: DispatchWorkItem?
   private var interruption: NSObjectProtocol?
+  /// 暂停着:播放器 / 系统语音的那一段还挂着,等 resume。
+  private var paused = false
+  /// 系统语音念到第几个字(UTF-16),算进度用。
+  private var spoken = 0
   private lazy var synth: AVSpeechSynthesizer = {
     let s = AVSpeechSynthesizer()
     s.delegate = self
@@ -1552,13 +1556,26 @@ final class SpeechBridge: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDe
         guard let data = args["bytes"] as? FlutterStandardTypedData else {
           return result(FlutterError(code: "args", message: "missing audio", details: nil))
         }
-        self.play(data.data, type: args["type"] as? String, rate: rate, result: result)
+        self.play(
+          data.data, type: args["type"] as? String, rate: rate,
+          start: (args["start"] as? NSNumber)?.doubleValue ?? 0, result: result)
       case "speak":
         self.speak(
           args["text"] as? String ?? "", voice: args["voice"] as? String,
           lang: args["lang"] as? String, rate: rate, result: result)
       case "stop":
         self.stop()
+        result(nil)
+      case "pause":
+        result(self.pause())
+      case "resume":
+        result(self.resume())
+      case "progress":
+        result(self.progress())
+      case "seek":
+        result(self.seek((args["to"] as? NSNumber)?.doubleValue ?? 0))
+      case "setRate":
+        self.player?.rate = Float(min(max(rate, 0.5), 2.0))
         result(nil)
       case "voices":
         result(self.voices())
@@ -1569,10 +1586,13 @@ final class SpeechBridge: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDe
     interruption = NotificationCenter.default.addObserver(
       forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
     ) { [weak self] note in
-      guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-            AVAudioSession.InterruptionType(rawValue: raw) == .began
+      // 来电、闹钟、别的 App 抢了声音:停在原处,告诉 Dart 那边变成暂停,回来点一下接着读
+      guard let self,
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+            AVAudioSession.InterruptionType(rawValue: raw) == .began,
+            !self.paused, self.pause()
       else { return }
-      self?.stop()
+      self.channel.invokeMethod("interrupted", arguments: nil)
     }
   }
 
@@ -1582,7 +1602,10 @@ final class SpeechBridge: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDe
 
   // MARK: 放音频
 
-  private func play(_ data: Data, type: String?, rate: Double, result: @escaping FlutterResult) {
+  /// [start] 0–1:从这一段的哪儿开始放(拖进度条落在段中间)。
+  private func play(
+    _ data: Data, type: String?, rate: Double, start: Double, result: @escaping FlutterResult
+  ) {
     halt()
     do {
       try activate()
@@ -1596,6 +1619,7 @@ final class SpeechBridge: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDe
       p.enableRate = true
       p.rate = Float(min(max(rate, 0.5), 2.0))
       p.prepareToPlay()
+      if start > 0, p.duration > 0 { p.currentTime = min(start, 0.999) * p.duration }
       player = p
       pending = result
       if !p.play() {
@@ -1648,8 +1672,18 @@ final class SpeechBridge: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDe
       max(r, Double(AVSpeechUtteranceMinimumSpeechRate)),
       Double(AVSpeechUtteranceMaximumSpeechRate)))
     utterance = u
+    spoken = 0
     pending = result
     synth.speak(u)
+  }
+
+  func speechSynthesizer(
+    _ s: AVSpeechSynthesizer, willSpeakRangeOfSpeechString r: NSRange, utterance u: AVSpeechUtterance
+  ) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self, u === self.utterance else { return }
+      self.spoken = r.location
+    }
   }
 
   func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
@@ -1676,10 +1710,61 @@ final class SpeechBridge: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDe
     }
   }
 
+  // MARK: 暂停 / 进度
+
+  /// 停在原处;没东西在放回 false。暂停一会儿就交还会话,别的 App 的声音先放回来。
+  private func pause() -> Bool {
+    if paused { return true }
+    if let p = player {
+      p.pause()
+    } else if utterance != nil {
+      guard synth.pauseSpeaking(at: .immediate) else { return false }
+    } else {
+      return false
+    }
+    paused = true
+    scheduleRelease()
+    return true
+  }
+
+  /// 接着放;接不上(那一段已经没了、会话拿不回来)回 false,Dart 那边从进度处重开。
+  private func resume() -> Bool {
+    guard paused else { return player != nil || utterance != nil }
+    do {
+      try activate()
+    } catch {
+      return false
+    }
+    paused = false
+    if let p = player { return p.play() }
+    if utterance != nil { return synth.continueSpeaking() }
+    return false
+  }
+
+  /// 这一段放到哪儿了,0–1;没在放回 nil。
+  private func progress() -> Double? {
+    if let p = player {
+      return p.duration > 0 ? min(max(p.currentTime / p.duration, 0), 1) : 0
+    }
+    if let u = utterance {
+      let n = (u.speechString as NSString).length
+      return n > 0 ? min(Double(spoken) / Double(n), 1) : 0
+    }
+    return nil
+  }
+
+  /// 在这一段里跳到 [to](0–1)。系统语音跳不了,回 false。
+  private func seek(_ to: Double) -> Bool {
+    guard let p = player, p.duration > 0 else { return false }
+    p.currentTime = min(max(to, 0), 0.999) * p.duration
+    return true
+  }
+
   // MARK: 会话
 
   /// 停掉正在放的,在等结果的那一段回 "stopped"。
   private func halt() {
+    paused = false
     if let p = player {
       player = nil
       p.stop()
@@ -1700,6 +1785,7 @@ final class SpeechBridge: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDe
   }
 
   private func finish(_ reply: Any?) {
+    paused = false
     let r = pending
     pending = nil
     r?(reply)
@@ -1718,7 +1804,7 @@ final class SpeechBridge: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDe
   private func scheduleRelease() {
     release?.cancel()
     let w = DispatchWorkItem { [weak self] in
-      guard let self, self.player == nil, self.utterance == nil else { return }
+      guard let self, self.paused || (self.player == nil && self.utterance == nil) else { return }
       let s = AVAudioSession.sharedInstance()
       try? s.setActive(false, options: .notifyOthersOnDeactivation)
       try? s.setCategory(.soloAmbient)

@@ -384,5 +384,13 @@
   "ttsErrNoAudio": "サービスから音声が返ってきませんでした",
   "ttsErrTimeout": "音声合成がタイムアウトしました",
   "ttsErrTencentVoice": "Tencent Cloud の声は数字の ID です（例：501004）",
-  "ttsErrPlatform": "この端末では読み上げを利用できません"
+  "ttsErrPlatform": "この端末では読み上げを利用できません",
+  "ttsPause": "読み上げを一時停止",
+  "ttsResume": "読み上げを再開",
+  "ttsPrevious": "前の文",
+  "ttsNext": "次の文",
+  "ttsSpeed": "速度 {rate}",
+  "ttsRetry": "この部分を読み上げられませんでした。再生で再試行します",
+  "ttsRetryShort": "この部分を再試行",
+  "ttsProgress": "読み上げの進み具合"
 }
