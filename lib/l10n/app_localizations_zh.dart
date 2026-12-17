@@ -7524,4 +7524,30 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ttsErrPlatform => '这台设备不支持朗读';
+
+  @override
+  String get ttsPause => '暂停朗读';
+
+  @override
+  String get ttsResume => '继续朗读';
+
+  @override
+  String get ttsPrevious => '上一句';
+
+  @override
+  String get ttsNext => '下一句';
+
+  @override
+  String ttsSpeed(String rate) {
+    return '语速 $rate';
+  }
+
+  @override
+  String get ttsRetry => '这句没读出来，点播放重试';
+
+  @override
+  String get ttsRetryShort => '重试这句';
+
+  @override
+  String get ttsProgress => '朗读进度';
 }

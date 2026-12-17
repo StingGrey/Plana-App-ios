@@ -61,6 +61,7 @@ import 'widgets/result_strip.dart';
 import 'widgets/settings_sheet.dart';
 import 'widgets/speak_button.dart';
 import 'widgets/think_sheet.dart';
+import 'widgets/tts_bar.dart';
 import 'widgets/tool_trail.dart';
 import 'widgets/usage_line.dart';
 import 'usage_page.dart';
@@ -267,7 +268,11 @@ class _AssistantPageState extends ConsumerState<AssistantPage>
                   ),
           ),
         ),
-        if (supported && usable) _inputBar(scheme, st),
+        if (supported && usable) ...[
+          // 读着哪条就在输入框上面浮出控制条:暂停、跳句、拖进度、语速
+          const TtsBar(),
+          _inputBar(scheme, st),
+        ],
       ],
     );
   }
@@ -614,7 +619,8 @@ class _AssistantPageState extends ConsumerState<AssistantPage>
       case 'copyThink':
         await copyText(context, m.reasoning);
       case 'speak':
-        await ref.read(ttsPlayerProvider.notifier).toggle(m.id, speakText);
+        final player = ref.read(ttsPlayerProvider.notifier);
+        speaking ? player.stop() : unawaited(player.play(m.id, speakText));
       case 'edit':
         if (!await _confirmDropLater(m)) {
           dropFocusSoon(); // 不改了:同样别让焦点还回输入框
@@ -1013,9 +1019,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage>
   /// 创作页有没有能带给 AI 的内容。设成「隐藏」的提示词不算:只剩它们时引用也是白纸。
   bool _canvasHasContent() {
     final hidden = ref.watch(
-      toolSettingsProvider.select(
-        (s) => s.value?.hiddenFields ?? const {},
-      ),
+      toolSettingsProvider.select((s) => s.value?.hiddenFields ?? const {}),
     );
     return ref.watch(
       generateProvider.select((g) => canvasHasContent(g, hidden: hidden)),

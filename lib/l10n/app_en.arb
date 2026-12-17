@@ -2237,5 +2237,13 @@
   "ttsErrNoAudio": "The service returned no audio",
   "ttsErrTimeout": "Speech synthesis timed out",
   "ttsErrTencentVoice": "Tencent Cloud voices are numeric IDs, e.g. 501004",
-  "ttsErrPlatform": "Reading aloud isn't supported on this device"
+  "ttsErrPlatform": "Reading aloud isn't supported on this device",
+  "ttsPause": "Pause reading",
+  "ttsResume": "Resume reading",
+  "ttsPrevious": "Previous sentence",
+  "ttsNext": "Next sentence",
+  "ttsSpeed": "Speed {rate}",
+  "ttsRetry": "This part didn't come through. Tap play to retry.",
+  "ttsRetryShort": "Retry this part",
+  "ttsProgress": "Reading progress"
 }

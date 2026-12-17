@@ -1,8 +1,11 @@
-/// AI 回复底下那颗朗读键:点一下读这条,再点停。
+/// AI 回复底下那颗朗读键:点一下读这条,再点暂停,暂停着点继续。停、跳句、拖进度在
+/// 输入框上面那条控制条(tts_bar.dart)里。
 ///
 ///     🔈           ← 没在读
-///     ◌            ← 合成中(第一段还没回来)
-///     ▁▃▅          ← 正在读:三根跳动的音量条,点了停
+///     ◌            ← 合成中
+///     ▁▃▅          ← 正在读:三根跳动的音量条,点了暂停
+///     ▶            ← 暂停着,点了接着读
+///     ↻            ← 卡在没读出来的那段,点了重试
 ///
 /// 和用量那行同一个调子:不描边,压在气泡底下的一枚小注解;读着的时候垫一层很淡的
 /// 主色底,一眼看得出是哪条在出声。「减弱动态效果」时音量条不跳,停成高低三根。
@@ -29,12 +32,20 @@ class SpeakButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final phase = ref.watch(
-      ttsPlayerProvider.select((p) => p.on(id) ? p.phase : TtsPhase.idle),
+    final (phase, failed) = ref.watch(
+      ttsPlayerProvider.select(
+        (p) => p.on(id) ? (p.phase, p.failed) : (TtsPhase.idle, false),
+      ),
     );
     final scheme = context.scheme;
+    final l = context.l10n;
     final reduced = Motion.reduced(context);
     final on = phase != TtsPhase.idle;
+    final tip = switch (phase) {
+      TtsPhase.idle => l.ttsSpeak,
+      TtsPhase.loading || TtsPhase.playing => l.ttsPause,
+      TtsPhase.paused => failed ? l.ttsRetryShort : l.ttsResume,
+    };
     final Widget glyph = switch (phase) {
       TtsPhase.idle => Icon(
         Icons.volume_up_rounded,
@@ -55,12 +66,24 @@ class SpeakButton extends ConsumerWidget {
         color: scheme.primary,
         animate: !reduced,
       ),
+      TtsPhase.paused when failed => Icon(
+        Icons.replay_rounded,
+        key: const ValueKey('failed'),
+        size: 16,
+        color: scheme.error,
+      ),
+      TtsPhase.paused => Icon(
+        Icons.play_arrow_rounded,
+        key: const ValueKey(TtsPhase.paused),
+        size: 17,
+        color: scheme.primary,
+      ),
     };
     return Semantics(
       button: true,
-      label: on ? context.l10n.ttsStop : context.l10n.ttsSpeak,
+      label: tip,
       child: Tooltip(
-        message: on ? context.l10n.ttsStop : context.l10n.ttsSpeak,
+        message: tip,
         child: AnimatedContainer(
           duration: Motion.fast,
           curve: Motion.standard,

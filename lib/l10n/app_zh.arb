@@ -2675,5 +2675,14 @@
   "ttsErrNoAudio": "服务没返回音频",
   "ttsErrTimeout": "语音合成超时",
   "ttsErrTencentVoice": "腾讯云的音色要填数字 ID，比如 501004",
-  "ttsErrPlatform": "这台设备不支持朗读"
+  "ttsErrPlatform": "这台设备不支持朗读",
+  "ttsPause": "暂停朗读",
+  "ttsResume": "继续朗读",
+  "ttsPrevious": "上一句",
+  "ttsNext": "下一句",
+  "ttsSpeed": "语速 {rate}",
+  "@ttsSpeed": {"placeholders": {"rate": {"type": "String"}}},
+  "ttsRetry": "这句没读出来，点播放重试",
+  "ttsRetryShort": "重试这句",
+  "ttsProgress": "朗读进度"
 }

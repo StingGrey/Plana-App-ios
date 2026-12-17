@@ -24,6 +24,7 @@ class WavyLinearProgressIndicator extends StatefulWidget {
     this.amplitude = 3,
     this.wavelength,
     this.gap = 4,
+    this.smooth = true,
     this.semanticsLabel,
   });
 
@@ -41,6 +42,9 @@ class WavyLinearProgressIndicator extends StatefulWidget {
 
   /// 进度段与底轨之间的缝。
   final double gap;
+
+  /// 进度变了顺滑追过去;拖动跟手时关掉,一帧都不能慢。
+  final bool smooth;
   final String? semanticsLabel;
 
   @override
@@ -91,7 +95,7 @@ class _WavyLinearProgressIndicatorState
               // 进度跳变时顺滑追上去,不一格一格地跳
               : TweenAnimationBuilder<double>(
                   tween: Tween(end: value.clamp(0.0, 1.0)),
-                  duration: Motion.medium,
+                  duration: widget.smooth ? Motion.medium : Duration.zero,
                   curve: Motion.standard,
                   builder: (_, v, _) => CustomPaint(painter: painter(v)),
                 ),
@@ -232,5 +236,6 @@ class _WavyPainter extends CustomPainter {
       old.color != color ||
       old.trackColor != trackColor ||
       old.flowing != flowing ||
+      old.amplitude != amplitude ||
       old.wavelength != wavelength;
 }

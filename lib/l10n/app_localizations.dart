@@ -13185,6 +13185,54 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'这台设备不支持朗读'**
   String get ttsErrPlatform;
+
+  /// No description provided for @ttsPause.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂停朗读'**
+  String get ttsPause;
+
+  /// No description provided for @ttsResume.
+  ///
+  /// In zh, this message translates to:
+  /// **'继续朗读'**
+  String get ttsResume;
+
+  /// No description provided for @ttsPrevious.
+  ///
+  /// In zh, this message translates to:
+  /// **'上一句'**
+  String get ttsPrevious;
+
+  /// No description provided for @ttsNext.
+  ///
+  /// In zh, this message translates to:
+  /// **'下一句'**
+  String get ttsNext;
+
+  /// No description provided for @ttsSpeed.
+  ///
+  /// In zh, this message translates to:
+  /// **'语速 {rate}'**
+  String ttsSpeed(String rate);
+
+  /// No description provided for @ttsRetry.
+  ///
+  /// In zh, this message translates to:
+  /// **'这句没读出来，点播放重试'**
+  String get ttsRetry;
+
+  /// No description provided for @ttsRetryShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'重试这句'**
+  String get ttsRetryShort;
+
+  /// No description provided for @ttsProgress.
+  ///
+  /// In zh, this message translates to:
+  /// **'朗读进度'**
+  String get ttsProgress;
 }
 
 class _AppLocalizationsDelegate

@@ -7530,4 +7530,30 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get ttsErrPlatform => 'この端末では読み上げを利用できません';
+
+  @override
+  String get ttsPause => '読み上げを一時停止';
+
+  @override
+  String get ttsResume => '読み上げを再開';
+
+  @override
+  String get ttsPrevious => '前の文';
+
+  @override
+  String get ttsNext => '次の文';
+
+  @override
+  String ttsSpeed(String rate) {
+    return '速度 $rate';
+  }
+
+  @override
+  String get ttsRetry => 'この部分を読み上げられませんでした。再生で再試行します';
+
+  @override
+  String get ttsRetryShort => 'この部分を再試行';
+
+  @override
+  String get ttsProgress => '読み上げの進み具合';
 }
