@@ -1,11 +1,11 @@
-/// 调整模型思考深度。滑杆六档:关闭 / 自动 / 低 / 中等 / 高 / 超高。
+/// 调整模型思考深度。滑杆八档:关闭 / 自动 / 极低 / 低 / 中等 / 高 / 超高 / 最高。
 ///
-/// 做成滑杆而不是菜单:六档是**一条有序的轴**,菜单会让它看起来像六个并列选项;
+/// 做成滑杆而不是菜单:这几档是**一条有序的轴**,菜单会让它看起来像一堆并列选项;
 /// 而且滑杆能一眼看出当前落在哪儿、离两头还有多远。
 ///
-/// 副标题那句必须留着:三家的旋钮各不相同,不会思考的模型收到这些字段通常直接
-/// 忽略,但也有中转会因此报错 —— 事先说清楚比事后查错便宜。
-/// 当前接口没有选中的那一档时,档位名下面说一句实际按哪档发(见 [LlmProvider.thinkNote])。
+/// 档位是各家旋钮的并集,不按模型删档(见 [ThinkLevel]):副标题那句必须留着,
+/// 选了模型不认的档会被服务方拒掉 —— 事先说清楚比事后查错便宜。
+/// 整个格式没有选中的那一档时,档位名下面说一句实际按哪档发(见 [LlmProvider.thinkNote])。
 library;
 
 import 'package:flutter/material.dart';
@@ -106,7 +106,7 @@ class _ThinkSheet extends ConsumerWidget {
           ),
         ),
         // 档位名单独一行,和滑杆的刻度对齐 —— Slider 自己的 label 只在拖动时冒出来,
-        // 松手就没了,而这六个名字正是「我现在选的是什么」的全部依据。
+        // 松手就没了,而这几个名字正是「我现在选的是什么」的全部依据。
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 2, 20, 14),
           child: Row(
@@ -117,17 +117,24 @@ class _ThinkSheet extends ConsumerWidget {
                     onTap: () => set(l),
                     borderRadius: BorderRadius.circular(8),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Text(
-                        thinkLevelLabel(l),
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.texts.labelSmall!.copyWith(
-                          color: n == i ? scheme.primary : scheme.outline,
-                          fontWeight: n == i
-                              ? FontWeight.w700
-                              : FontWeight.w400,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 1,
+                        vertical: 4,
+                      ),
+                      // 八档挤一行,手机上英文的 Minimal / Medium 放不下:
+                      // 宁可整词缩小一点,也不切成「Mini…」让人猜
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          thinkLevelLabel(l),
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          style: context.texts.labelSmall!.copyWith(
+                            color: n == i ? scheme.primary : scheme.outline,
+                            fontWeight: n == i
+                                ? FontWeight.w700
+                                : FontWeight.w400,
+                          ),
                         ),
                       ),
                     ),

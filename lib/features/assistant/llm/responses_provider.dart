@@ -1,7 +1,7 @@
-import '../../../l10n/l10n.dart';
 import '../assistant_settings.dart' show ThinkLevel;
 import 'http_provider.dart';
 import 'llm_provider.dart';
+import 'openai_provider.dart' show openAiEffort;
 
 /// 有推理能力的 OpenAI 模型:只有这些认 `reasoning`,别的(4o、4.1)带了就 400。
 /// `gpt-5-chat` 那几个名字里带 5 却是不推理的聊天模型。
@@ -58,27 +58,19 @@ class ResponsesProvider extends HttpLlmProvider {
               'reasoning': {'summary': 'auto'},
             }
           : const {},
+    // 关了就没有思考可总结
     ThinkLevel.off => {
-      'reasoning': {'effort': 'minimal'},
+      'reasoning': {'effort': openAiEffort(level)},
     },
+    // 每档原样发,不按模型删档(见 `openAiEffort`)
     _ => {
-      'reasoning': {
-        'effort': switch (level) {
-          ThinkLevel.low => 'low',
-          ThinkLevel.medium => 'medium',
-          _ => 'high',
-        },
-        'summary': 'auto',
-      },
+      'reasoning': {'effort': openAiEffort(level), 'summary': 'auto'},
     },
   };
 
+  /// 每档都原样发,没有换档的时候。
   @override
-  String? thinkNote(ThinkLevel level) => switch (level) {
-    ThinkLevel.off => l10nNow.thinkNoOffFormat,
-    ThinkLevel.ultra => l10nNow.thinkNoUltraFormat,
-    _ => null,
-  };
+  String? thinkNote(ThinkLevel level) => null;
 
   /// OpenAI 的思考摘要要组织做过认证才给,没认证的整条请求 400。为了看思考把人整个
   /// 挡在外面不值:去掉摘要再发一次,照常出词,只是没有思考可看。

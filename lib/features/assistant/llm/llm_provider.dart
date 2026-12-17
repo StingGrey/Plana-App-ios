@@ -38,6 +38,19 @@ class LlmRequest {
   final int stable;
 }
 
+/// 按 token 预算调思考的几家(Gemini 2.x、Gemini 的 OpenAI 兼容口、通义)共用的表。
+/// 越往上给得越多,而且严格递增 —— 两档撞在一起等于白给一档。「最高」给到 2.5 Pro
+/// 的上限 32768;2.5 Flash 只到 24576,在它上面选「最高」由 Google 报错(不按模型删档)。
+int thinkBudget(ThinkLevel l) => switch (l) {
+  ThinkLevel.off => 0,
+  ThinkLevel.minimal => 512,
+  ThinkLevel.low => 1024,
+  ThinkLevel.auto || ThinkLevel.medium => 8192,
+  ThinkLevel.high => 16384,
+  ThinkLevel.xhigh => 24576,
+  ThinkLevel.max => 32768,
+};
+
 /// 模型支持什么。界面按它置灰对应的设置。
 class LlmCapabilities {
   const LlmCapabilities({required this.streaming, required this.thinking});
@@ -52,7 +65,8 @@ class LlmCapabilities {
 abstract interface class LlmProvider {
   LlmCapabilities get capabilities;
 
-  /// 选的档位在这个模型上没有、发送时换成了别的档,说一句换成了什么;原样发的返回 null。
+  /// 选的档位发送时换成了别的档(整个格式没有这档,或这个模型关不掉思考),
+  /// 说一句换成了什么;原样发的返回 null。
   String? thinkNote(ThinkLevel level);
 
   /// 发一次对话。

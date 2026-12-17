@@ -1,4 +1,3 @@
-import '../../../l10n/l10n.dart';
 import '../assistant_settings.dart' show ThinkLevel;
 import '../domain/agent_event.dart' show AgentFailure;
 import 'anthropic_provider.dart' show AnthropicProvider;
@@ -8,13 +7,16 @@ import 'llm_provider.dart';
 /// 会思考的 Gemini(2.5 起)。只有这些认 `include_thoughts`。
 final _geminiThinks = RegExp(r'gemini-(?:2\.5|[3-9])', caseSensitive: false);
 
-/// Gemini 兼容口、通义的思考预算(token)。
-int _thinkBudget(ThinkLevel l) => switch (l) {
-  ThinkLevel.off => 0,
-  ThinkLevel.low => 1024,
-  ThinkLevel.high => 16384,
-  ThinkLevel.ultra => 24576,
-  _ => 8192,
+/// OpenAI 的推理力度(`reasoning_effort` / Responses 的 `reasoning.effort`)。
+/// 档位名和 [ThinkLevel] 一一对应,「关」就是 none。
+String openAiEffort(ThinkLevel l) => switch (l) {
+  ThinkLevel.off => 'none',
+  ThinkLevel.minimal => 'minimal',
+  ThinkLevel.low => 'low',
+  ThinkLevel.auto || ThinkLevel.medium => 'medium',
+  ThinkLevel.high => 'high',
+  ThinkLevel.xhigh => 'xhigh',
+  ThinkLevel.max => 'max',
 };
 
 /// 走 OpenAI 格式的 Claude(OpenRouter、各家中转)。
@@ -216,7 +218,8 @@ class OpenAiProvider extends HttpLlmProvider {
   Map<String, dynamic> thinkFields(ThinkLevel level) =>
       _think(level, stream: true);
 
-  /// `reasoning_effort` 两头都封顶:没有「关」,minimal 是最低;没有「超高」,high 是最高。
+  /// `reasoning_effort` 每档原样发:none / minimal / low / medium / high / xhigh / max。
+  /// 不按模型删档 —— 哪个模型不认哪档(老 GPT-5 不认 none,不少模型不认 max)由服务方报错。
   ///
   /// 「OpenAI 兼容」只兼容到正文为止,几家认得出地址的服务商另有自己的思考开关,
   /// 只对它们发(OpenAI 官方见到不认识的字段是 400)。
@@ -234,7 +237,7 @@ class OpenAiProvider extends HttpLlmProvider {
           'google': {
             'thinking_config': {
               if (level != ThinkLevel.auto)
-                'thinking_budget': _thinkBudget(level),
+                'thinking_budget': thinkBudget(level),
               if (level != ThinkLevel.off) 'include_thoughts': true,
             },
           },
@@ -244,19 +247,14 @@ class OpenAiProvider extends HttpLlmProvider {
     if (level == ThinkLevel.auto) return const {};
     final on = level != ThinkLevel.off;
     return {
-      'reasoning_effort': switch (level) {
-        ThinkLevel.off => 'minimal',
-        ThinkLevel.low => 'low',
-        ThinkLevel.high || ThinkLevel.ultra => 'high',
-        _ => 'medium',
-      },
+      'reasoning_effort': openAiEffort(level),
       // 通义:思考靠 enable_thinking 开关,不认 reasoning_effort
       if (host.startsWith('dashscope') && _hostIs(host, 'aliyuncs.com'))
         if (!on)
           'enable_thinking': false
         else if (stream) ...{
           'enable_thinking': true,
-          'thinking_budget': _thinkBudget(level),
+          'thinking_budget': thinkBudget(level),
         },
       // 智谱 / 豆包:thinking.type 开关
       if (_hostIs(host, 'bigmodel.cn') ||
@@ -266,12 +264,9 @@ class OpenAiProvider extends HttpLlmProvider {
     };
   }
 
+  /// 每档都原样发,没有换档的时候。
   @override
-  String? thinkNote(ThinkLevel level) => switch (level) {
-    ThinkLevel.off => l10nNow.thinkNoOffFormat,
-    ThinkLevel.ultra => l10nNow.thinkNoUltraFormat,
-    _ => null,
-  };
+  String? thinkNote(ThinkLevel level) => null;
 
   /// `delta` 的正文与思考,见 [openAiMessage]。老式补全接口没有 delta,只有 text。
   @override

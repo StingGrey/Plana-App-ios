@@ -5262,6 +5262,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get thinkAuto => 'Auto';
 
   @override
+  String get thinkMinimal => 'Minimal';
+
+  @override
   String get thinkLow => 'Low';
 
   @override
@@ -5271,7 +5274,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get thinkHigh => 'High';
 
   @override
-  String get thinkUltra => 'Ultra';
+  String get thinkUltra => 'X-High';
+
+  @override
+  String get thinkMax => 'Max';
 
   @override
   String get importReplaceMain => 'Replace Main';
@@ -5337,20 +5343,13 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get thinkNoOffFormat =>
-      'This format has no “Off” level; sending the lowest';
-
-  @override
-  String get thinkNoUltraFormat =>
-      'This format has no “Ultra” level; sending “High”';
-
-  @override
   String get thinkNoOffModel =>
       'This model can\'t turn thinking off; sending “Low”';
 
   @override
-  String get thinkNoUltraModel =>
-      'This model has no “Ultra” level; sending “High”';
+  String thinkFormatFallback(String from, String to) {
+    return 'This format has no “$from” level; sending “$to”';
+  }
 
   @override
   String get replyUnreadable =>
@@ -6071,7 +6070,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get thinkDepthNote =>
-      'Not every model supports adjusting depth; check the model and provider docs.';
+      'Every level is sent to the model as-is. If a model doesn\'t support a level, the provider returns an error; just pick another.';
 
   @override
   String naiStatusLine(String state) {

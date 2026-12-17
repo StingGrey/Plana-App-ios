@@ -973,8 +973,8 @@ class _AssistantPageState extends ConsumerState<AssistantPage>
     ref.read(assistantProvider.notifier).setMode(picked);
   }
 
-  /// 思考等级。点开是一张带滑杆的弹层([showThinkSheet])—— 六档是一条有序的轴,
-  /// 循环点击要按五下才回得来,菜单又会让它看起来像六个并列选项。
+  /// 思考等级。点开是一张带滑杆的弹层([showThinkSheet])—— 八档是一条有序的轴,
+  /// 循环点击要按七下才回得来,菜单又会让它看起来像八个并列选项。
   ///
   /// 当前模型调不了思考深度时置灰、显示生效的「自动」,点了说一句为什么。
   Widget _thinkChip() {

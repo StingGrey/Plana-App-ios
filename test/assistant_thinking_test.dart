@@ -365,7 +365,8 @@ void main() {
           ThinkLevel.low,
           ThinkLevel.medium,
           ThinkLevel.high,
-          ThinkLevel.ultra,
+          ThinkLevel.xhigh,
+          ThinkLevel.max,
         ]) {
           final t = p.thinkFields(l)['thinking'] as Map;
           expect(t['type'], 'enabled', reason: model);
@@ -374,6 +375,12 @@ void main() {
           expect(b, greaterThan(prev));
           prev = b;
         }
+        // 没有比 1024 更低的预算:极低 = 低
+        expect(
+          p.thinkFields(ThinkLevel.minimal),
+          p.thinkFields(ThinkLevel.low),
+          reason: model,
+        );
       }
     });
 
@@ -397,14 +404,21 @@ void main() {
         expect(f['output_config'], {'effort': 'high'}, reason: model);
         expect(jsonEncode(f), isNot(contains('budget_tokens')), reason: model);
       }
-      expect(
-        (_llm(
-              AgentApiFormat.anthropic,
-              model: 'claude-opus-5-5',
-            ).thinkFields(ThinkLevel.ultra)['output_config']
-            as Map)['effort'],
-        'max',
-      );
+      // 每档原样发,不按模型删:4.6 不认 xhigh 也照发 xhigh
+      for (final model in ['claude-opus-5-5', 'claude-opus-4-6']) {
+        String effort(ThinkLevel l) =>
+            (_llm(
+                      AgentApiFormat.anthropic,
+                      model: model,
+                    ).thinkFields(l)['output_config']
+                    as Map)['effort']
+                as String;
+        expect(effort(ThinkLevel.minimal), 'low', reason: model);
+        expect(effort(ThinkLevel.low), 'low', reason: model);
+        expect(effort(ThinkLevel.medium), 'medium', reason: model);
+        expect(effort(ThinkLevel.xhigh), 'xhigh', reason: model);
+        expect(effort(ThinkLevel.max), 'max', reason: model);
+      }
     });
 
     test('Claude 5 代默认在想但不给看:自动档补上 summarized,关不掉就压力度', () {
@@ -435,8 +449,17 @@ void main() {
                 stream: false,
               )['max_tokens']
               as int;
-      expect(maxTokens('claude-sonnet-4-5', ThinkLevel.ultra), 4096 + 16384);
+      expect(maxTokens('claude-sonnet-4-5', ThinkLevel.xhigh), 4096 + 16384);
+      // Opus 4 / 4.1 输出上限 32000,最高那档也得压在里面
+      expect(
+        maxTokens('claude-opus-4-1-20250805', ThinkLevel.max),
+        lessThanOrEqualTo(32000),
+      );
       expect(maxTokens('claude-opus-5-5', ThinkLevel.auto), 16000);
+      expect(maxTokens('claude-opus-5-5', ThinkLevel.high), 16000);
+      // 力度拉高后思考也吃 max_tokens,不放宽会没写正文就撞顶
+      expect(maxTokens('claude-opus-5-5', ThinkLevel.xhigh), 32000);
+      expect(maxTokens('claude-opus-5-5', ThinkLevel.max), 64000);
     });
 
     test('Responses:官方推理模型要摘要才看得到思考', () {
@@ -448,8 +471,18 @@ void main() {
       for (final m in ['gpt-4o', 'gpt-4.1', 'gpt-5-chat-latest']) {
         expect(_responses(m).thinkFields(ThinkLevel.auto), isEmpty, reason: m);
       }
-      expect(_responses('gpt-5').thinkFields(ThinkLevel.ultra), {
-        'reasoning': {'effort': 'high', 'summary': 'auto'},
+      // 每档原样发,关掉就是 none(没得总结,不要摘要)
+      expect(_responses('gpt-5').thinkFields(ThinkLevel.off), {
+        'reasoning': {'effort': 'none'},
+      });
+      expect(_responses('gpt-5').thinkFields(ThinkLevel.minimal), {
+        'reasoning': {'effort': 'minimal', 'summary': 'auto'},
+      });
+      expect(_responses('gpt-5').thinkFields(ThinkLevel.xhigh), {
+        'reasoning': {'effort': 'xhigh', 'summary': 'auto'},
+      });
+      expect(_responses('gpt-5').thinkFields(ThinkLevel.max), {
+        'reasoning': {'effort': 'max', 'summary': 'auto'},
       });
     });
 
@@ -567,8 +600,7 @@ void main() {
               utf8.encode(
                 jsonEncode({
                   'error': {
-                    'message':
-                        'Your organization must be verified to generate reasoning summaries.',
+                    'message': 'Your organization must be verified to generate reasoning summaries.',
                   },
                 }),
               ),
@@ -720,11 +752,8 @@ void main() {
       expect(back.reasoning, '先想想');
       expect(back.copyWith(imageIds: const ['g1']).reasoning, '先想想');
       expect(
-        AssistantMsg.fromJson(const {
-          'id': 'b',
-          'role': 'ai',
-          'text': 'x',
-        }).reasoning,
+        AssistantMsg.fromJson(const {'id': 'b', 'role': 'ai', 'text': 'x'})
+            .reasoning,
         '',
       );
       expect(
@@ -742,8 +771,7 @@ void main() {
       final runtime = LocalAgentRuntime(
         provider: _ScriptedLlm([
           (
-            text:
-                '```tool_call\n{"name":"fake_lookup","arguments":{"q":"x"}}\n```',
+            text: '```tool_call\n{"name":"fake_lookup","arguments":{"q":"x"}}\n```',
             reasoning: '先查一下',
           ),
           (text: '<think>定下来了</think>画好了', reasoning: ''),
