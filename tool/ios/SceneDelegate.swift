@@ -1,4 +1,5 @@
 import Accelerate
+import AVFoundation
 import BackgroundTasks
 import CoreML
 import Flutter
@@ -15,6 +16,7 @@ class SceneDelegate: FlutterSceneDelegate, UIDropInteractionDelegate {
   private var backgroundTaskBridge: BackgroundTaskBridge?
   private var censorModelBridge: CensorModelBridge?
   private var upscaleModelBridge: UpscaleModelBridge?
+  private var speechBridge: SpeechBridge?
 
   override func scene(
     _ scene: UIScene,
@@ -41,6 +43,7 @@ class SceneDelegate: FlutterSceneDelegate, UIDropInteractionDelegate {
     installBackgroundTaskBridge()
     installCensorModelBridge()
     installUpscaleModelBridge()
+    installSpeechBridge()
   }
 
   private func installCloudFolderBridge() {
@@ -76,6 +79,13 @@ class SceneDelegate: FlutterSceneDelegate, UIDropInteractionDelegate {
           let controller = window?.rootViewController as? FlutterViewController
     else { return }
     upscaleModelBridge = UpscaleModelBridge(messenger: controller.binaryMessenger)
+  }
+
+  private func installSpeechBridge() {
+    guard speechBridge == nil,
+          let controller = window?.rootViewController as? FlutterViewController
+    else { return }
+    speechBridge = SpeechBridge(messenger: controller.binaryMessenger)
   }
 
   private func installImageDropInteraction() {
@@ -1508,5 +1518,212 @@ final class UpscaleModelBridge {
     CGImageDestinationAddImage(
       dest, small, [kCGImageDestinationLossyCompressionQuality: 0.82] as CFDictionary)
     return CGImageDestinationFinalize(dest) ? out as Data : nil
+  }
+}
+
+/// AI 助手的语音朗读:放合成好的一段音频(AVAudioPlayer),或用系统语音念(AVSpeechSynthesizer)。
+///
+/// 同一时刻只出一个声:新的 play / speak 先停掉旧的。play / speak 的结果在**放完**
+/// ("done")或**被停**("stopped")时才回,Dart 那边按序 await 一段接一段地放。
+/// 放的时候压低别的 App 的声音(duckOthers),放完停 1.5 秒没有下一段才交还音频会话
+/// —— 段与段之间不会一会儿压低一会儿放开。来电等打断时直接停。
+final class SpeechBridge: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
+  private let channel: FlutterMethodChannel
+  private var player: AVAudioPlayer?
+  private var utterance: AVSpeechUtterance?
+  private var pending: FlutterResult?
+  private var release: DispatchWorkItem?
+  private var interruption: NSObjectProtocol?
+  private lazy var synth: AVSpeechSynthesizer = {
+    let s = AVSpeechSynthesizer()
+    s.delegate = self
+    return s
+  }()
+
+  init(messenger: FlutterBinaryMessenger) {
+    channel = FlutterMethodChannel(name: "plana/speech", binaryMessenger: messenger)
+    super.init()
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self else { return result(FlutterMethodNotImplemented) }
+      let args = call.arguments as? [String: Any] ?? [:]
+      let rate = (args["rate"] as? NSNumber)?.doubleValue ?? 1
+      switch call.method {
+      case "play":
+        guard let data = args["bytes"] as? FlutterStandardTypedData else {
+          return result(FlutterError(code: "args", message: "missing audio", details: nil))
+        }
+        self.play(data.data, type: args["type"] as? String, rate: rate, result: result)
+      case "speak":
+        self.speak(
+          args["text"] as? String ?? "", voice: args["voice"] as? String,
+          lang: args["lang"] as? String, rate: rate, result: result)
+      case "stop":
+        self.stop()
+        result(nil)
+      case "voices":
+        result(self.voices())
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    interruption = NotificationCenter.default.addObserver(
+      forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+    ) { [weak self] note in
+      guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+            AVAudioSession.InterruptionType(rawValue: raw) == .began
+      else { return }
+      self?.stop()
+    }
+  }
+
+  deinit {
+    if let interruption { NotificationCenter.default.removeObserver(interruption) }
+  }
+
+  // MARK: 放音频
+
+  private func play(_ data: Data, type: String?, rate: Double, result: @escaping FlutterResult) {
+    halt()
+    do {
+      try activate()
+      let hint: String? = switch type {
+      case "mp3": AVFileType.mp3.rawValue
+      case "wav": AVFileType.wav.rawValue
+      default: nil
+      }
+      let p = try AVAudioPlayer(data: data, fileTypeHint: hint)
+      p.delegate = self
+      p.enableRate = true
+      p.rate = Float(min(max(rate, 0.5), 2.0))
+      p.prepareToPlay()
+      player = p
+      pending = result
+      if !p.play() {
+        player = nil
+        finish(FlutterError(code: "play", message: "playback failed", details: nil))
+      }
+    } catch {
+      result(FlutterError(code: "decode", message: error.localizedDescription, details: nil))
+      scheduleRelease()
+    }
+  }
+
+  func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully flag: Bool) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self, p === self.player else { return }
+      self.player = nil
+      self.finish(flag ? "done" : FlutterError(code: "play", message: "playback failed", details: nil))
+    }
+  }
+
+  func audioPlayerDecodeErrorDidOccur(_ p: AVAudioPlayer, error: Error?) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self, p === self.player else { return }
+      self.player = nil
+      self.finish(FlutterError(
+        code: "decode", message: error?.localizedDescription ?? "decode error", details: nil))
+    }
+  }
+
+  // MARK: 系统语音
+
+  private func speak(
+    _ text: String, voice: String?, lang: String?, rate: Double, result: @escaping FlutterResult
+  ) {
+    halt()
+    do {
+      try activate()
+    } catch {
+      return result(FlutterError(code: "session", message: error.localizedDescription, details: nil))
+    }
+    let u = AVSpeechUtterance(string: text)
+    if let id = voice, !id.isEmpty, let v = AVSpeechSynthesisVoice(identifier: id) {
+      u.voice = v
+    } else {
+      let code = (lang?.isEmpty == false) ? lang : AVSpeechSynthesisVoice.currentLanguageCode()
+      u.voice = AVSpeechSynthesisVoice(language: code)
+    }
+    let r = Double(AVSpeechUtteranceDefaultSpeechRate) * rate
+    u.rate = Float(min(
+      max(r, Double(AVSpeechUtteranceMinimumSpeechRate)),
+      Double(AVSpeechUtteranceMaximumSpeechRate)))
+    utterance = u
+    pending = result
+    synth.speak(u)
+  }
+
+  func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self, u === self.utterance else { return }
+      self.utterance = nil
+      self.finish("done")
+    }
+  }
+
+  func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self, u === self.utterance else { return }
+      self.utterance = nil
+      self.finish("stopped")
+    }
+  }
+
+  /// 本机装了的系统音色。去掉搞怪音色(iOS 17+ 才标得出来)。
+  private func voices() -> [[String: Any]] {
+    AVSpeechSynthesisVoice.speechVoices().compactMap { v in
+      if #available(iOS 17.0, *), v.voiceTraits.contains(.isNoveltyVoice) { return nil }
+      return ["id": v.identifier, "name": v.name, "lang": v.language, "quality": v.quality.rawValue]
+    }
+  }
+
+  // MARK: 会话
+
+  /// 停掉正在放的,在等结果的那一段回 "stopped"。
+  private func halt() {
+    if let p = player {
+      player = nil
+      p.stop()
+    }
+    if utterance != nil {
+      utterance = nil
+      synth.stopSpeaking(at: .immediate)
+    }
+    if let r = pending {
+      pending = nil
+      r("stopped")
+    }
+  }
+
+  private func stop() {
+    halt()
+    scheduleRelease()
+  }
+
+  private func finish(_ reply: Any?) {
+    let r = pending
+    pending = nil
+    r?(reply)
+    scheduleRelease()
+  }
+
+  private func activate() throws {
+    release?.cancel()
+    release = nil
+    let s = AVAudioSession.sharedInstance()
+    try s.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+    try s.setActive(true)
+  }
+
+  /// 一会儿没有下一段就交还会话,别的 App 的声音放回原来的音量。
+  private func scheduleRelease() {
+    release?.cancel()
+    let w = DispatchWorkItem { [weak self] in
+      guard let self, self.player == nil, self.utterance == nil else { return }
+      let s = AVAudioSession.sharedInstance()
+      try? s.setActive(false, options: .notifyOthersOnDeactivation)
+      try? s.setCategory(.soloAmbient)
+    }
+    release = w
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: w)
   }
 }

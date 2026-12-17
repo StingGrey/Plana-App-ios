@@ -7374,4 +7374,158 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get driveSyncInvalid => '备份缺少文件或内容校验失败，请检查后重试。';
+
+  @override
+  String get ttsTitle => '読み上げ';
+
+  @override
+  String get ttsNavDesc => '音声サービスを接続して、返信をタップまたは自動で読み上げます';
+
+  @override
+  String get ttsEnable => '読み上げ';
+
+  @override
+  String get ttsEnableDesc => '返信の下に再生ボタンを表示します';
+
+  @override
+  String get ttsAutoPlay => '自動読み上げ';
+
+  @override
+  String get ttsAutoPlayDesc => '返信が届いたらすぐに読み上げます';
+
+  @override
+  String get ttsRate => '速度';
+
+  @override
+  String get ttsRateDesc => '音の高さはそのままで速さだけ変えます';
+
+  @override
+  String get ttsServices => '音声サービス';
+
+  @override
+  String get ttsAddService => 'サービスを追加';
+
+  @override
+  String get ttsKeyNote =>
+      'キーはこの端末の暗号化ストレージにだけ保存され、入力したサービスにだけ送信されます。コードブロック・リンク・絵文字は読みません。長い返信は文ごとに分け、再生中に次の部分を合成します。';
+
+  @override
+  String get ttsUseThis => 'これを使う';
+
+  @override
+  String get ttsSystem => 'システム音声';
+
+  @override
+  String get ttsSystemNote => '無料・オフライン';
+
+  @override
+  String get ttsSystemAuto => '自動（文章の言語に合わせる）';
+
+  @override
+  String get ttsSystemHint =>
+      'iPhone / iPad 内蔵の音声を使います。より自然な声は「設定 → アクセシビリティ → 読み上げコンテンツ → 声」から拡張・プレミアム音声をダウンロードできます。';
+
+  @override
+  String get ttsDeleteQ => 'この音声サービスを削除しますか？';
+
+  @override
+  String get ttsDeleteBody => 'URL とキーはこの端末から削除されます。';
+
+  @override
+  String get ttsRegion => 'リージョン';
+
+  @override
+  String get ttsVoice => '声';
+
+  @override
+  String get ttsStyle => 'スタイル';
+
+  @override
+  String get ttsStyleHint => '任意。例：やさしく、少しゆっくり、耳元でささやくように';
+
+  @override
+  String get ttsAudioFormat => '形式';
+
+  @override
+  String get ttsPreview => '試聴';
+
+  @override
+  String get ttsSample => 'こんにちは、Plana の AI アシスタントです。いま選んでいる声です。気に入りましたか？';
+
+  @override
+  String get ttsCustomNote =>
+      'OpenAI 互換の /audio/speech エンドポイント（中継、自前の Kokoro、GPT-SoVITS アダプターなど）';
+
+  @override
+  String get ttsAzureRegionNote =>
+      'Speech リソースのリージョン（例：eastasia）。Azure 中国は完全な URL を入力';
+
+  @override
+  String get ttsTencentRegionNote => '任意（例：ap-guangzhou）';
+
+  @override
+  String get ttsOptional => '任意';
+
+  @override
+  String get ttsVolcAuthNote =>
+      '新コンソールは API Key のみ。旧コンソールは App ID を入力し、Key 欄に Access Token を入れます';
+
+  @override
+  String get ttsOpenAiRetiring =>
+      'OpenAI のこのモデルは 2027-01-06 に終了します。gpt-realtime-2.1-mini か gpt-audio-1.5 に切り替えてください';
+
+  @override
+  String get ttsVoiceHint => '声の ID';
+
+  @override
+  String get ttsPickVoice => '声を選ぶ';
+
+  @override
+  String get ttsSearchVoice => '声を検索';
+
+  @override
+  String get ttsSearchFish => 'ボイスライブラリを検索（Return で検索）';
+
+  @override
+  String get ttsTypeVoiceId => '声の欄に ID を直接入力することもできます';
+
+  @override
+  String get ttsNoVoices => '声が見つかりません。声の欄に ID を直接入力できます';
+
+  @override
+  String get ttsVoicePremium => 'プレミアム';
+
+  @override
+  String get ttsVoiceEnhanced => '拡張';
+
+  @override
+  String get ttsUrlMustWs => 'URL は wss:// で始めてください';
+
+  @override
+  String ttsMissing(String field) {
+    return '$field が未入力です';
+  }
+
+  @override
+  String get ttsSpeak => '読み上げ';
+
+  @override
+  String get ttsStop => '読み上げを停止';
+
+  @override
+  String ttsFailed(String error) {
+    return '読み上げに失敗しました：$error';
+  }
+
+  @override
+  String get ttsErrNoAudio => 'サービスから音声が返ってきませんでした';
+
+  @override
+  String get ttsErrTimeout => '音声合成がタイムアウトしました';
+
+  @override
+  String get ttsErrTencentVoice => 'Tencent Cloud の声は数字の ID です（例：501004）';
+
+  @override
+  String get ttsErrPlatform => 'この端末では読み上げを利用できません';
 }

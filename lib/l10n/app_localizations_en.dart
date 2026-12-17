@@ -8011,4 +8011,163 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get driveSyncInvalid =>
       'A backup file is missing or could not be verified. Check the files and retry.';
+
+  @override
+  String get ttsTitle => 'Read aloud';
+
+  @override
+  String get ttsNavDesc =>
+      'Connect a voice service and play replies with a tap or automatically';
+
+  @override
+  String get ttsEnable => 'Read aloud';
+
+  @override
+  String get ttsEnableDesc => 'Show a play button under each reply';
+
+  @override
+  String get ttsAutoPlay => 'Auto read';
+
+  @override
+  String get ttsAutoPlayDesc => 'Read each reply as soon as it arrives';
+
+  @override
+  String get ttsRate => 'Speed';
+
+  @override
+  String get ttsRateDesc => 'Faster or slower playback, same pitch';
+
+  @override
+  String get ttsServices => 'Voice services';
+
+  @override
+  String get ttsAddService => 'Add service';
+
+  @override
+  String get ttsKeyNote =>
+      'Keys stay in this device\'s encrypted storage and are only sent to the service you entered. Code blocks, links and emoji are skipped; long replies are split by sentence and the next part is synthesized while the current one plays.';
+
+  @override
+  String get ttsUseThis => 'Use this';
+
+  @override
+  String get ttsSystem => 'System voice';
+
+  @override
+  String get ttsSystemNote => 'Free, works offline';
+
+  @override
+  String get ttsSystemAuto => 'Automatic (by the text\'s language)';
+
+  @override
+  String get ttsSystemHint =>
+      'Uses the voices built into iPhone / iPad. For more natural voices, download Enhanced or Premium voices in Settings → Accessibility → Spoken Content → Voices.';
+
+  @override
+  String get ttsDeleteQ => 'Delete this voice service?';
+
+  @override
+  String get ttsDeleteBody => 'Its URL and key are removed from this device.';
+
+  @override
+  String get ttsRegion => 'Region';
+
+  @override
+  String get ttsVoice => 'Voice';
+
+  @override
+  String get ttsStyle => 'Style';
+
+  @override
+  String get ttsStyleHint =>
+      'Optional. E.g. gentle, a little slower, like whispering close by';
+
+  @override
+  String get ttsAudioFormat => 'Format';
+
+  @override
+  String get ttsPreview => 'Preview';
+
+  @override
+  String get ttsSample =>
+      'Hi, I\'m Plana\'s AI assistant. This is the voice you picked. How does it sound?';
+
+  @override
+  String get ttsCustomNote =>
+      'Any OpenAI-compatible /audio/speech endpoint: proxies, self-hosted Kokoro, GPT-SoVITS adapters and so on';
+
+  @override
+  String get ttsAzureRegionNote =>
+      'The region of your Speech resource, e.g. eastasia. For Azure China enter the full URL';
+
+  @override
+  String get ttsTencentRegionNote => 'Optional, e.g. ap-guangzhou';
+
+  @override
+  String get ttsOptional => 'Optional';
+
+  @override
+  String get ttsVolcAuthNote =>
+      'New console: just the API Key. Old console: fill in App ID and put the Access Token in Key';
+
+  @override
+  String get ttsOpenAiRetiring =>
+      'OpenAI shuts this model down on 2027-01-06. Switch to gpt-realtime-2.1-mini or gpt-audio-1.5';
+
+  @override
+  String get ttsVoiceHint => 'Voice ID';
+
+  @override
+  String get ttsPickVoice => 'Pick a voice';
+
+  @override
+  String get ttsSearchVoice => 'Search voices';
+
+  @override
+  String get ttsSearchFish => 'Search the voice library, press Return';
+
+  @override
+  String get ttsTypeVoiceId => 'You can also type the ID into the Voice field';
+
+  @override
+  String get ttsNoVoices =>
+      'No voices found. You can type the ID into the Voice field';
+
+  @override
+  String get ttsVoicePremium => 'Premium';
+
+  @override
+  String get ttsVoiceEnhanced => 'Enhanced';
+
+  @override
+  String get ttsUrlMustWs => 'The URL must start with wss://';
+
+  @override
+  String ttsMissing(String field) {
+    return '$field is missing';
+  }
+
+  @override
+  String get ttsSpeak => 'Read aloud';
+
+  @override
+  String get ttsStop => 'Stop reading';
+
+  @override
+  String ttsFailed(String error) {
+    return 'Couldn\'t read aloud: $error';
+  }
+
+  @override
+  String get ttsErrNoAudio => 'The service returned no audio';
+
+  @override
+  String get ttsErrTimeout => 'Speech synthesis timed out';
+
+  @override
+  String get ttsErrTencentVoice =>
+      'Tencent Cloud voices are numeric IDs, e.g. 501004';
+
+  @override
+  String get ttsErrPlatform => 'Reading aloud isn\'t supported on this device';
 }

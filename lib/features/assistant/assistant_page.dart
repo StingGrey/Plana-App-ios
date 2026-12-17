@@ -44,6 +44,8 @@ import 'image_gen/image_models.dart'
     show ImageModelChoice, assistantImageModelProvider;
 import 'presets/preset_rule.dart' show RulesFamily, rulesFamilyOf;
 import 'tools/tool_settings.dart' show toolSettingsProvider;
+import 'tts/tts_config.dart' show ttsConfigProvider;
+import 'tts/tts_player.dart';
 import 'widgets/attach_pick.dart';
 import 'widgets/history_sheet.dart';
 import 'widgets/image_option_sheet.dart';
@@ -57,6 +59,7 @@ import 'widgets/agent_plan.dart';
 import 'widgets/ask_card.dart';
 import 'widgets/result_strip.dart';
 import 'widgets/settings_sheet.dart';
+import 'widgets/speak_button.dart';
 import 'widgets/think_sheet.dart';
 import 'widgets/tool_trail.dart';
 import 'widgets/usage_line.dart';
@@ -230,6 +233,16 @@ class _AssistantPageState extends ConsumerState<AssistantPage>
           ref.watch(generateProvider.select((g) => g.params.model)),
         );
     _maybeShowIntro();
+    // 朗读没读成(Key 不对、断网……):顶上提示一下。设置页试听的错写在表单里
+    ref.listen(ttsPlayerProvider.select((p) => p.errorSeq), (_, _) {
+      final p = ref.read(ttsPlayerProvider);
+      if (p.errorKey == kTtsPreviewKey || p.error.isEmpty) return;
+      hintSnack(
+        context,
+        context.l10n.ttsFailed(p.error),
+        icon: Icons.volume_off_outlined,
+      );
+    });
 
     return Column(
       children: [
@@ -536,6 +549,11 @@ class _AssistantPageState extends ConsumerState<AssistantPage>
     final isUser = m.role == MsgRole.user;
     // 跑着的时候不能截断对话:回复会接在截断后的位置上
     final idle = !ref.read(assistantProvider).running;
+    final speakText = isUser ? '' : ttsTextOf(m);
+    final canSpeak =
+        speakText.isNotEmpty &&
+        (ref.read(ttsConfigProvider).value?.ready ?? false);
+    final speaking = ref.read(ttsPlayerProvider).on(m.id);
     final action = await showAppSheet<String>(
       context: context,
       builder: (context) => SafeArea(
@@ -552,6 +570,18 @@ class _AssistantPageState extends ConsumerState<AssistantPage>
                 leading: const Icon(Icons.psychology_outlined),
                 title: Text(context.l10n.copyThinking),
                 onTap: () => Navigator.pop(context, 'copyThink'),
+              ),
+            if (canSpeak)
+              ListTile(
+                leading: Icon(
+                  speaking
+                      ? Icons.stop_circle_outlined
+                      : Icons.volume_up_outlined,
+                ),
+                title: Text(
+                  speaking ? context.l10n.ttsStop : context.l10n.ttsSpeak,
+                ),
+                onTap: () => Navigator.pop(context, 'speak'),
               ),
             if (isUser && idle)
               ListTile(
@@ -583,6 +613,8 @@ class _AssistantPageState extends ConsumerState<AssistantPage>
         await copyText(context, m.text);
       case 'copyThink':
         await copyText(context, m.reasoning);
+      case 'speak':
+        await ref.read(ttsPlayerProvider.notifier).toggle(m.id, speakText);
       case 'edit':
         if (!await _confirmDropLater(m)) {
           dropFocusSoon(); // 不改了:同样别让焦点还回输入框
@@ -1625,20 +1657,8 @@ class _MsgTile extends ConsumerWidget {
             ),
           ),
         ),
-        // 这一轮花了多少、缓存读到多少:一行注解,点开看每次请求
-        if (msg.usage case final u?)
-          Padding(
-            padding: const EdgeInsets.only(top: 3),
-            child: handoffSecs != null
-                ? _Handoff(
-                    open: true,
-                    child: UsageLine(
-                      usage: u,
-                      onOpenAll: () => openUsagePage(context),
-                    ),
-                  )
-                : UsageLine(usage: u, onOpenAll: () => openUsagePage(context)),
-          ),
+        // 朗读键 + 这一轮花了多少、缓存读到多少:一行注解,点开看每次请求
+        _ReplyFooter(msg: msg, handoff: handoffSecs != null),
         InlineImages(msg: msg),
       ],
     );
@@ -2260,4 +2280,49 @@ class _Thumb extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// AI 回复底下那一行:朗读键(开了朗读才有)+ 用量。两样都没有就不占地方。
+class _ReplyFooter extends ConsumerWidget {
+  const _ReplyFooter({required this.msg, required this.handoff});
+
+  final AssistantMsg msg;
+
+  /// 这条刚顶替掉等待气泡:跟着结果条一起长出来(见 [_Handoff])。
+  final bool handoff;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ready = ref.watch(
+      ttsConfigProvider.select((c) => c.value?.ready ?? false),
+    );
+    final text = ready ? ttsTextOf(msg) : '';
+    final usage = msg.usage;
+    final speak = text.isNotEmpty;
+    if (!speak && usage == null) return const SizedBox.shrink();
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (speak) ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: SpeakButton(id: msg.id, text: text),
+          ),
+          if (usage != null) const SizedBox(width: 2),
+        ],
+        if (usage != null)
+          Flexible(
+            child: UsageLine(
+              usage: usage,
+              onOpenAll: () => openUsagePage(context),
+            ),
+          ),
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 3),
+      child: handoff ? _Handoff(open: true, child: row) : row,
+    );
+  }
 }

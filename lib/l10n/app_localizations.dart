@@ -12897,6 +12897,294 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'备份缺少文件或内容校验失败，请检查后重试。'**
   String get driveSyncInvalid;
+
+  /// No description provided for @ttsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'语音朗读'**
+  String get ttsTitle;
+
+  /// No description provided for @ttsNavDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'接入语音服务，回复可以点播放或自动读出来'**
+  String get ttsNavDesc;
+
+  /// No description provided for @ttsEnable.
+  ///
+  /// In zh, this message translates to:
+  /// **'语音朗读'**
+  String get ttsEnable;
+
+  /// No description provided for @ttsEnableDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'回复底下出一个播放键，点一下读出来'**
+  String get ttsEnableDesc;
+
+  /// No description provided for @ttsAutoPlay.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动朗读'**
+  String get ttsAutoPlay;
+
+  /// No description provided for @ttsAutoPlayDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'回复一出来就自动读'**
+  String get ttsAutoPlayDesc;
+
+  /// No description provided for @ttsRate.
+  ///
+  /// In zh, this message translates to:
+  /// **'语速'**
+  String get ttsRate;
+
+  /// No description provided for @ttsRateDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'整体变快变慢，音调不变'**
+  String get ttsRateDesc;
+
+  /// No description provided for @ttsServices.
+  ///
+  /// In zh, this message translates to:
+  /// **'语音服务'**
+  String get ttsServices;
+
+  /// No description provided for @ttsAddService.
+  ///
+  /// In zh, this message translates to:
+  /// **'添加服务'**
+  String get ttsAddService;
+
+  /// No description provided for @ttsKeyNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'Key 只存在本机的加密存储里，只发给你填的那个服务。代码块、链接和表情不念；长回复按句切段，读着这段时就在合成下一段。'**
+  String get ttsKeyNote;
+
+  /// No description provided for @ttsUseThis.
+  ///
+  /// In zh, this message translates to:
+  /// **'用这个'**
+  String get ttsUseThis;
+
+  /// No description provided for @ttsSystem.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统语音'**
+  String get ttsSystem;
+
+  /// No description provided for @ttsSystemNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'免费，不联网'**
+  String get ttsSystemNote;
+
+  /// No description provided for @ttsSystemAuto.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动（按文字的语言挑）'**
+  String get ttsSystemAuto;
+
+  /// No description provided for @ttsSystemHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'用 iPhone / iPad 自带的语音。想要更自然的声音，可以在「设置 → 辅助功能 → 朗读内容 → 声音」里下载增强或高级音色。'**
+  String get ttsSystemHint;
+
+  /// No description provided for @ttsDeleteQ.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除这个语音服务?'**
+  String get ttsDeleteQ;
+
+  /// No description provided for @ttsDeleteBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'地址和 Key 都会从本机删除。'**
+  String get ttsDeleteBody;
+
+  /// No description provided for @ttsRegion.
+  ///
+  /// In zh, this message translates to:
+  /// **'区域'**
+  String get ttsRegion;
+
+  /// No description provided for @ttsVoice.
+  ///
+  /// In zh, this message translates to:
+  /// **'音色'**
+  String get ttsVoice;
+
+  /// No description provided for @ttsStyle.
+  ///
+  /// In zh, this message translates to:
+  /// **'风格'**
+  String get ttsStyle;
+
+  /// No description provided for @ttsStyleHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'可空。比如：温柔一点，语速稍慢，像在耳边说话'**
+  String get ttsStyleHint;
+
+  /// No description provided for @ttsAudioFormat.
+  ///
+  /// In zh, this message translates to:
+  /// **'格式'**
+  String get ttsAudioFormat;
+
+  /// No description provided for @ttsPreview.
+  ///
+  /// In zh, this message translates to:
+  /// **'试听'**
+  String get ttsPreview;
+
+  /// No description provided for @ttsSample.
+  ///
+  /// In zh, this message translates to:
+  /// **'你好呀，我是 Plana 的 AI 助手。这是现在选的声音，听听看喜不喜欢？'**
+  String get ttsSample;
+
+  /// No description provided for @ttsCustomNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'OpenAI 兼容的 /audio/speech 接口：中转、自建的 Kokoro、GPT-SoVITS 适配层等都能接'**
+  String get ttsCustomNote;
+
+  /// No description provided for @ttsAzureRegionNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'语音资源所在的区域，比如 eastasia；Azure 中国区填完整地址'**
+  String get ttsAzureRegionNote;
+
+  /// No description provided for @ttsTencentRegionNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'可空，比如 ap-guangzhou'**
+  String get ttsTencentRegionNote;
+
+  /// No description provided for @ttsOptional.
+  ///
+  /// In zh, this message translates to:
+  /// **'可空'**
+  String get ttsOptional;
+
+  /// No description provided for @ttsVolcAuthNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'新版控制台只填 Key（API Key）；旧版控制台填 App ID，Key 那格填 Access Token'**
+  String get ttsVolcAuthNote;
+
+  /// No description provided for @ttsOpenAiRetiring.
+  ///
+  /// In zh, this message translates to:
+  /// **'OpenAI 的这个模型 2027-01-06 下线，建议换成 gpt-realtime-2.1-mini 或 gpt-audio-1.5'**
+  String get ttsOpenAiRetiring;
+
+  /// No description provided for @ttsVoiceHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'音色 ID'**
+  String get ttsVoiceHint;
+
+  /// No description provided for @ttsPickVoice.
+  ///
+  /// In zh, this message translates to:
+  /// **'选音色'**
+  String get ttsPickVoice;
+
+  /// No description provided for @ttsSearchVoice.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索音色'**
+  String get ttsSearchVoice;
+
+  /// No description provided for @ttsSearchFish.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索声音库，按回车搜'**
+  String get ttsSearchFish;
+
+  /// No description provided for @ttsTypeVoiceId.
+  ///
+  /// In zh, this message translates to:
+  /// **'也可以直接在音色那格填 ID'**
+  String get ttsTypeVoiceId;
+
+  /// No description provided for @ttsNoVoices.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有找到音色，可以直接在音色那格填 ID'**
+  String get ttsNoVoices;
+
+  /// No description provided for @ttsVoicePremium.
+  ///
+  /// In zh, this message translates to:
+  /// **'高级'**
+  String get ttsVoicePremium;
+
+  /// No description provided for @ttsVoiceEnhanced.
+  ///
+  /// In zh, this message translates to:
+  /// **'增强'**
+  String get ttsVoiceEnhanced;
+
+  /// No description provided for @ttsUrlMustWs.
+  ///
+  /// In zh, this message translates to:
+  /// **'地址要以 wss:// 开头'**
+  String get ttsUrlMustWs;
+
+  /// No description provided for @ttsMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没填 {field}'**
+  String ttsMissing(String field);
+
+  /// No description provided for @ttsSpeak.
+  ///
+  /// In zh, this message translates to:
+  /// **'朗读'**
+  String get ttsSpeak;
+
+  /// No description provided for @ttsStop.
+  ///
+  /// In zh, this message translates to:
+  /// **'停止朗读'**
+  String get ttsStop;
+
+  /// No description provided for @ttsFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'朗读失败：{error}'**
+  String ttsFailed(String error);
+
+  /// No description provided for @ttsErrNoAudio.
+  ///
+  /// In zh, this message translates to:
+  /// **'服务没返回音频'**
+  String get ttsErrNoAudio;
+
+  /// No description provided for @ttsErrTimeout.
+  ///
+  /// In zh, this message translates to:
+  /// **'语音合成超时'**
+  String get ttsErrTimeout;
+
+  /// No description provided for @ttsErrTencentVoice.
+  ///
+  /// In zh, this message translates to:
+  /// **'腾讯云的音色要填数字 ID，比如 501004'**
+  String get ttsErrTencentVoice;
+
+  /// No description provided for @ttsErrPlatform.
+  ///
+  /// In zh, this message translates to:
+  /// **'这台设备不支持朗读'**
+  String get ttsErrPlatform;
 }
 
 class _AppLocalizationsDelegate

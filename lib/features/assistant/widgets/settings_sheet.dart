@@ -27,6 +27,8 @@ import '../rules_page.dart';
 import '../tools/tool_registry.dart';
 import '../tools/tool_settings.dart';
 import '../tools_page.dart';
+import '../tts/tts_config.dart';
+import '../tts/tts_page.dart';
 import '../usage_page.dart';
 import 'usage_line.dart' show formatRate;
 import '../../../l10n/l10n.dart';
@@ -191,6 +193,13 @@ class _SettingsSheet extends ConsumerWidget {
             value: _usageValue(context, ref),
             onTap: () => openUsagePage(context),
           ),
+          SettingNavRow(
+            icon: Icons.record_voice_over_outlined,
+            title: context.l10n.ttsTitle,
+            desc: context.l10n.ttsNavDesc,
+            value: _ttsValue(context, ref),
+            onTap: () => openTtsPage(context),
+          ),
           settingSection(context, context.l10n.settingLibrary),
           SettingNavRow(
             icon: Icons.handyman_outlined,
@@ -251,6 +260,15 @@ String _usageValue(BuildContext context, WidgetRef ref) {
   return u.requests == 0
       ? ''
       : context.l10n.usageCacheHit(formatRate(u.total.hitRate));
+}
+
+/// 朗读:关着写「关」,开着写用的哪个服务。
+String _ttsValue(BuildContext context, WidgetRef ref) {
+  final c = ref.watch(ttsConfigProvider).value;
+  if (c == null || !c.enabled) return context.l10n.off;
+  final s = c.active;
+  final name = s.isSystem ? context.l10n.ttsSystem : s.displayName;
+  return name.length > 12 ? '${name.substring(0, 11)}…' : name;
 }
 
 String _countLabel(BuildContext context, double v) =>
