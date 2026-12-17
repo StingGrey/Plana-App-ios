@@ -7369,4 +7369,157 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get driveSyncInvalid => '备份缺少文件或内容校验失败，请检查后重试。';
+
+  @override
+  String get ttsTitle => '语音朗读';
+
+  @override
+  String get ttsNavDesc => '接入语音服务，回复可以点播放或自动读出来';
+
+  @override
+  String get ttsEnable => '语音朗读';
+
+  @override
+  String get ttsEnableDesc => '回复底下出一个播放键，点一下读出来';
+
+  @override
+  String get ttsAutoPlay => '自动朗读';
+
+  @override
+  String get ttsAutoPlayDesc => '回复一出来就自动读';
+
+  @override
+  String get ttsRate => '语速';
+
+  @override
+  String get ttsRateDesc => '整体变快变慢，音调不变';
+
+  @override
+  String get ttsServices => '语音服务';
+
+  @override
+  String get ttsAddService => '添加服务';
+
+  @override
+  String get ttsKeyNote =>
+      'Key 只存在本机的加密存储里，只发给你填的那个服务。代码块、链接和表情不念；长回复按句切段，读着这段时就在合成下一段。';
+
+  @override
+  String get ttsUseThis => '用这个';
+
+  @override
+  String get ttsSystem => '系统语音';
+
+  @override
+  String get ttsSystemNote => '免费，不联网';
+
+  @override
+  String get ttsSystemAuto => '自动（按文字的语言挑）';
+
+  @override
+  String get ttsSystemHint =>
+      '用 iPhone / iPad 自带的语音。想要更自然的声音，可以在「设置 → 辅助功能 → 朗读内容 → 声音」里下载增强或高级音色。';
+
+  @override
+  String get ttsDeleteQ => '删除这个语音服务?';
+
+  @override
+  String get ttsDeleteBody => '地址和 Key 都会从本机删除。';
+
+  @override
+  String get ttsRegion => '区域';
+
+  @override
+  String get ttsVoice => '音色';
+
+  @override
+  String get ttsStyle => '风格';
+
+  @override
+  String get ttsStyleHint => '可空。比如：温柔一点，语速稍慢，像在耳边说话';
+
+  @override
+  String get ttsAudioFormat => '格式';
+
+  @override
+  String get ttsPreview => '试听';
+
+  @override
+  String get ttsSample => '你好呀，我是 Plana 的 AI 助手。这是现在选的声音，听听看喜不喜欢？';
+
+  @override
+  String get ttsCustomNote =>
+      'OpenAI 兼容的 /audio/speech 接口：中转、自建的 Kokoro、GPT-SoVITS 适配层等都能接';
+
+  @override
+  String get ttsAzureRegionNote => '语音资源所在的区域，比如 eastasia；Azure 中国区填完整地址';
+
+  @override
+  String get ttsTencentRegionNote => '可空，比如 ap-guangzhou';
+
+  @override
+  String get ttsOptional => '可空';
+
+  @override
+  String get ttsVolcAuthNote =>
+      '新版控制台只填 Key（API Key）；旧版控制台填 App ID，Key 那格填 Access Token';
+
+  @override
+  String get ttsOpenAiRetiring =>
+      'OpenAI 的这个模型 2027-01-06 下线，建议换成 gpt-realtime-2.1-mini 或 gpt-audio-1.5';
+
+  @override
+  String get ttsVoiceHint => '音色 ID';
+
+  @override
+  String get ttsPickVoice => '选音色';
+
+  @override
+  String get ttsSearchVoice => '搜索音色';
+
+  @override
+  String get ttsSearchFish => '搜索声音库，按回车搜';
+
+  @override
+  String get ttsTypeVoiceId => '也可以直接在音色那格填 ID';
+
+  @override
+  String get ttsNoVoices => '没有找到音色，可以直接在音色那格填 ID';
+
+  @override
+  String get ttsVoicePremium => '高级';
+
+  @override
+  String get ttsVoiceEnhanced => '增强';
+
+  @override
+  String get ttsUrlMustWs => '地址要以 wss:// 开头';
+
+  @override
+  String ttsMissing(String field) {
+    return '还没填 $field';
+  }
+
+  @override
+  String get ttsSpeak => '朗读';
+
+  @override
+  String get ttsStop => '停止朗读';
+
+  @override
+  String ttsFailed(String error) {
+    return '朗读失败：$error';
+  }
+
+  @override
+  String get ttsErrNoAudio => '服务没返回音频';
+
+  @override
+  String get ttsErrTimeout => '语音合成超时';
+
+  @override
+  String get ttsErrTencentVoice => '腾讯云的音色要填数字 ID，比如 501004';
+
+  @override
+  String get ttsErrPlatform => '这台设备不支持朗读';
 }
