@@ -1,4 +1,4 @@
-// 提示词卡分区行(369dp 宽):一格一行(长的按整段换行),操作照角色卡。
+// 提示词卡分区行(369dp 宽):标题与正文分行,长提示词按整段换行,操作照角色卡。
 //
 // 容易坏的几处:窄屏一行塞不下(名字签 + 预览 + 计数 + 两颗按钮)直接溢出;
 // 删除没给撤销,或撤销没放回原位;主体那行冒出删除钮;点名字没先拿到手势,
@@ -107,7 +107,7 @@ Future<void> _settleTimers(WidgetTester tester) =>
     tester.pump(const Duration(seconds: 5));
 
 void main() {
-  testWidgets('窄屏一格一行不溢出;画风条目自成一格,主体也有开关和删除', (tester) async {
+  testWidgets('窄屏分区不溢出;画风条目自成一格,主体也有开关和删除', (tester) async {
     await _pumpCard(tester);
     expect(tester.takeException(), isNull);
     expect(find.text('A12'), findsOneWidget);
@@ -129,11 +129,39 @@ void main() {
     final text = tester.widget<RichText>(preview);
     expect(text.maxLines, isNull);
     expect(text.overflow, isNot(TextOverflow.ellipsis));
-    // 369dp 宽放不下一行,换行后比一行高;名字签仍对着第一行
+    // 文字在标题和操作栏下方,不被挤成窄列。
     final box = tester.getRect(preview);
     expect(box.height, greaterThan(30));
     final name = tester.getRect(find.text('主体'));
-    expect(name.center.dy, lessThan(box.top + 20));
+    expect(name.bottom, lessThan(box.top));
+    expect(box.width, greaterThan(330));
+    expect(tester.takeException(), isNull);
+    await _settleTimers(tester);
+  });
+
+  testWidgets('窄屏长分区名和操作不挤占正文,仅预览补齐逗号后空格', (tester) async {
+    final gen = await _pumpCard(tester);
+    tester.view.physicalSize = const Size(296 * 3, 800 * 3);
+    const raw =
+        'black chinese clothes,black trim,short qipao,hair flower,lily (flower),blue jacket';
+    gen.setPrompts(positive: raw);
+    gen.updateSection('main', name: '星引擎风水师');
+    await tester.pumpAndSettle();
+
+    final preview = find.text(raw.replaceAll(',', ', '));
+    final box = tester.getRect(preview);
+    expect(box.width, greaterThan(260));
+    expect(
+      box.top,
+      greaterThan(tester.getRect(_inRow('main', Icons.delete_outline)).bottom),
+    );
+    expect(gen.state.prompt, raw);
+    expect(tester.takeException(), isNull);
+
+    await tester.longPress(find.text('星引擎风水师'));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(preview).width, box.width);
+    expect(_inRow('main', Icons.drag_indicator), findsOneWidget);
     expect(tester.takeException(), isNull);
     await _settleTimers(tester);
   });

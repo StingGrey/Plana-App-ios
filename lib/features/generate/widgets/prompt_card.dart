@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -36,7 +34,7 @@ import '../display_names.dart';
 /// 提示词卡:正/负面可独立展开,分区支持多选、排序及批量操作。
 /// 卡头保留固定词库和下划线替换入口。
 ///
-/// 没分区时正文是两行段落预览;分了区就一格一行,操作照角色卡:点行编辑这一格、
+/// 没分区时正文是段落预览;分了区就每格独立显示标题和正文,操作照角色卡:点行编辑这一格、
 /// 点名字改名、⏻ 停用、删除(可撤销)。
 /// 主体那一行就是原来的主提示词,停用 / 删除只管它的正向(负面那行是整张卡的)。
 /// 长按一格进多选:点行是勾选,拖左边的把手调顺序(顺序即拼接顺序);卡头换成
@@ -156,66 +154,13 @@ class _PromptCardState extends ConsumerState<PromptCard> {
               padding: EdgeInsets.fromLTRB(selecting ? 9 : 15, 8, 13, 4),
               child: selecting
                   ? _selectHeader(context, sections, prompt, actionSize)
-                  : Row(
-                      children: [
-                        const SkinIcon(Icons.subject),
-                        const SizedBox(width: 9),
-                        // 标题与读数共用动作按钮之外的剩余宽度(同 SectionCard:标题吃
-                        // 省略号,右侧点击区保持完整)。合起来后卡头按钮变多(清空 /
-                        // 灵感库 / 固定词库 / 下划线 / 添加分区 / chevron),369dp 窄屏与
-                        // 平板左栏(约 340dp)放不下时,读数整组按比例缩小。
-                        Expanded(
-                          child: Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  context.l10n.prompt,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: context.texts.bodyLarge!.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 9),
-                              Flexible(
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.centerLeft,
-                                  child: Row(
-                                    children: [
-                                      Text(
-                                        '$promptTokens',
-                                        style:
-                                            mono(
-                                              context,
-                                              size: 12,
-                                              weight: FontWeight.w700,
-                                            ).copyWith(
-                                              color: over
-                                                  ? scheme.error
-                                                  : scheme.onSurface,
-                                            ),
-                                      ),
-                                      Text(
-                                        ' / $limit',
-                                        style: mono(
-                                          context,
-                                          size: 12,
-                                          weight: FontWeight.w500,
-                                        ).copyWith(color: scheme.outline),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 6),
+                  : _PromptHeader(
+                      tokens: promptTokens,
+                      limit: limit,
+                      actionSize: actionSize,
+                      actions: [
                         // 没东西可清就不给(同角色卡:没有角色时不出清空)
-                        if (prompt.trim().isNotEmpty ||
-                            sections.isNotEmpty) ...[
+                        if (prompt.trim().isNotEmpty || sections.isNotEmpty)
                           RoundIconBtn(
                             Icons.delete_sweep_outlined,
                             size: actionSize,
@@ -225,10 +170,8 @@ class _PromptCardState extends ConsumerState<PromptCard> {
                             color: scheme.onSurfaceVariant,
                             onTap: () => _clearPositive(context, ref),
                           ),
-                          const SizedBox(width: 6),
-                        ],
                         // 与角色卡头「角色库」同一枚图标、同一个位置
-                        if (btn.library) ...[
+                        if (btn.library)
                           RoundIconBtn(
                             Icons.grid_view,
                             size: actionSize,
@@ -236,10 +179,8 @@ class _PromptCardState extends ConsumerState<PromptCard> {
                             color: scheme.onSurfaceVariant,
                             onTap: () => _importFromLibrary(context, ref),
                           ),
-                          const SizedBox(width: 6),
-                        ],
                         // 与「灵感库」并列的固定词库入口(本地功能)
-                        if (btn.fixed) ...[
+                        if (btn.fixed)
                           RoundIconBtn(
                             Icons.push_pin_outlined,
                             size: actionSize,
@@ -248,9 +189,7 @@ class _PromptCardState extends ConsumerState<PromptCard> {
                             onTap: () => Navigator.of(context)
                                 .push(sharedAxisRoute(const FixedTagsPage())),
                           ),
-                          const SizedBox(width: 6),
-                        ],
-                        if (btn.underscore) ...[
+                        if (btn.underscore)
                           RoundIconBtn(
                             Icons.space_bar_outlined,
                             size: actionSize,
@@ -288,17 +227,13 @@ class _PromptCardState extends ConsumerState<PromptCard> {
                               );
                             },
                           ),
-                          const SizedBox(width: 6),
-                        ],
-                        if (btn.section) ...[
+                        if (btn.section)
                           RoundIconBtn(
                             Icons.add,
                             size: actionSize,
                             tooltip: context.l10n.addSection,
                             onTap: notifier.addSection,
                           ),
-                          const SizedBox(width: 6),
-                        ],
                         Tooltip(
                           message: _positiveExpanded ? '收起正面提示词' : '展开正面提示词',
                           child: InkResponse(
@@ -342,7 +277,7 @@ class _PromptCardState extends ConsumerState<PromptCard> {
                 ),
               ),
             ),
-            // 正面正文:没分区是两行段落预览,分了区就一格一行。
+            // 正面正文:没分区时显示整段,分区后每格独立显示。
             ExpandBody(
               expanded: _positiveExpanded,
               child: Column(
@@ -510,11 +445,16 @@ class _PromptCardState extends ConsumerState<PromptCard> {
           onTap: _exitSelect,
         ),
         const SizedBox(width: 9),
-        Text(
-          context.l10n.selectedCount(picked.length),
-          style: context.texts.bodyLarge!.copyWith(fontWeight: FontWeight.w600),
+        Expanded(
+          child: Text(
+            context.l10n.selectedCount(picked.length),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: context.texts.bodyLarge!.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ),
-        const Spacer(),
         RoundIconBtn(
           Icons.power_settings_new,
           size: size,
@@ -712,7 +652,12 @@ class _PromptCardState extends ConsumerState<PromptCard> {
           ),
         ]);
       } else if (f != null) {
-        dropped += codexAddToPrompt(ref, f.entry).dropped;
+        // 创作页灵感库按勾选顺序追加,保留已有角色和本批前面几条的角色。
+        dropped += codexAddToPrompt(
+          ref,
+          f.entry,
+          disableExistingCharacters: false,
+        ).dropped;
       }
     }
     if (dropped > 0) {
@@ -734,7 +679,91 @@ class _PromptCardState extends ConsumerState<PromptCard> {
   }
 }
 
-/// 分了区之后的正文:一格一行,长按一格进多选。多选态下点行是勾选,拖左边的
+/// 卡头按实际可用宽度排版。操作多时另起一行,标题和 token 读数保持正常字号。
+class _PromptHeader extends StatelessWidget {
+  const _PromptHeader({
+    required this.tokens,
+    required this.limit,
+    required this.actionSize,
+    required this.actions,
+  });
+
+  final int tokens;
+  final int limit;
+  final double actionSize;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.scheme;
+    final title = context.l10n.prompt;
+    final titleStyle = context.texts.bodyLarge!.copyWith(
+      fontWeight: FontWeight.w600,
+    );
+    final countStyle = mono(context, size: 12, weight: FontWeight.w700);
+    final controls = Wrap(
+      alignment: WrapAlignment.end,
+      spacing: 6,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: actions,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 最后一颗展开按钮固定 36,其余跟随屏幕尺寸。
+        final buttonsWidth = (actions.length - 1) * (actionSize + 6) + 36;
+        final iconWidth = context.skin.float ? 28 : 20;
+        final titleWidth = measureText(context, title, titleStyle);
+        final countWidth = measureText(context, '$tokens / $limit', countStyle);
+        final headingWidth = iconWidth + 9 + titleWidth + 9 + countWidth;
+        final stacked = headingWidth + 6 + buttonsWidth > constraints.maxWidth;
+        final heading = Row(
+          children: [
+            const SkinIcon(Icons.subject),
+            const SizedBox(width: 9),
+            Flexible(
+              fit: stacked ? FlexFit.tight : FlexFit.loose,
+              child: Text(
+                title,
+                style: titleStyle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 9),
+            Text(
+              '$tokens',
+              style: countStyle.copyWith(
+                color: tokens > limit ? scheme.error : scheme.onSurface,
+              ),
+            ),
+            Text(
+              ' / $limit',
+              style: countStyle.copyWith(
+                color: scheme.outline,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        );
+        if (stacked) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [heading, const SizedBox(height: 6), controls],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: heading),
+            controls,
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// 分了区之后的正文:一格一段,长按一格进多选。多选态下点行是勾选,拖左边的
 /// 把手排序。
 class _SectionRows extends ConsumerWidget {
   const _SectionRows({
@@ -882,96 +911,83 @@ class _SectionRow extends ConsumerWidget {
               ),
             ),
       child: Padding(
-        padding: EdgeInsets.fromLTRB(selecting ? 0 : 15, 4, 13, 4),
-        // 卡片展开时预览按整段换行显示(没分区时那段正文也是全文),名字、
-        // 读数和按钮都对齐第一行 —— 只有一行时和原来居中一个样
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        padding: const EdgeInsets.fromLTRB(15, 0, 13, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (selecting)
-              // 按下就能拖;把手连同左边距一起算,图标和卡头的退出钮对齐
-              ReorderableDragStartListener(
-                index: index,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(15, 0, 8, 0),
-                  child: SizedBox(
-                    width: 24,
-                    height: btnSize,
-                    child: Icon(
-                      Icons.drag_indicator,
-                      size: 20,
-                      color: scheme.onSurfaceVariant,
+            if (index > 0)
+              Divider(height: 12, thickness: 0.5, color: scheme.outlineVariant),
+            Row(
+              children: [
+                if (selecting)
+                  // 按下就能拖,图标和卡头的退出钮对齐
+                  ReorderableDragStartListener(
+                    index: index,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: SizedBox(
+                        width: 24,
+                        height: btnSize,
+                        child: Icon(
+                          Icons.drag_indicator,
+                          size: 20,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _NameChip(
+                      name: sectionDisplayName(context.l10n, s.name),
+                      enabled: on,
+                      onTap: selecting
+                          ? onToggle!
+                          : () => _rename(context, notifier),
                     ),
                   ),
                 ),
-              ),
-            SizedBox(
-              height: btnSize,
-              child: Center(
-                child: _NameChip(
-                  name: sectionDisplayName(context.l10n, s.name),
-                  enabled: on,
-                  onTap: selecting
-                      ? onToggle!
-                      : () => _rename(context, notifier),
+                const SizedBox(width: 8),
+                Text('$tokens', style: countStyle),
+                const SizedBox(width: 8),
+                Icon(Icons.block, size: 12, color: scheme.error),
+                const SizedBox(width: 3),
+                Text(
+                  '$negTokens',
+                  style: countStyle.copyWith(color: scheme.error),
                 ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Padding(
-                // 一行字的行高垫到按钮高度,首行和名字、按钮同一条中线
-                padding: EdgeInsets.symmetric(
-                  vertical: math.max(0, (btnSize - _previewLineHeight) / 2),
-                ),
-                child: _Preview(draft: draft, enabled: on),
-              ),
-            ),
-            const SizedBox(width: 8),
-            // 上正向、下负面
-            Container(
-              width: 30,
-              height: btnSize,
-              alignment: Alignment.centerRight,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text('$tokens', style: countStyle),
-                  Text(
-                    '$negTokens',
-                    style: countStyle.copyWith(color: scheme.error),
+                const SizedBox(width: 10),
+                if (selecting)
+                  // 勾选圈放在删除钮那一格,和卡头最右那颗对齐
+                  SizedBox(
+                    width: btnSize,
+                    height: btnSize,
+                    child: Center(child: _PickDot(picked: picked)),
+                  )
+                else ...[
+                  RoundIconBtn(
+                    Icons.power_settings_new,
+                    size: btnSize,
+                    color: on ? scheme.primary : scheme.outline,
+                    tooltip: on
+                        ? context.l10n.disableKeepConfig
+                        : context.l10n.enable,
+                    onTap: () => notifier.updateSection(s.id, enabled: !on),
+                  ),
+                  const SizedBox(width: 6),
+                  RoundIconBtn(
+                    Icons.delete_outline,
+                    size: btnSize,
+                    color: scheme.error,
+                    tooltip: context.l10n.deleteSection,
+                    onTap: () => _remove(context, ref),
                   ),
                 ],
-              ),
+              ],
             ),
-            const SizedBox(width: 6),
-            if (selecting)
-              // 勾选圈放在删除钮那一格,和卡头最右那颗对齐
-              SizedBox(
-                width: btnSize,
-                height: btnSize,
-                child: Center(child: _PickDot(picked: picked)),
-              )
-            else ...[
-              RoundIconBtn(
-                Icons.power_settings_new,
-                size: btnSize,
-                color: on ? scheme.primary : scheme.outline,
-                tooltip: on
-                    ? context.l10n.disableKeepConfig
-                    : context.l10n.enable,
-                onTap: () => notifier.updateSection(s.id, enabled: !on),
-              ),
-              const SizedBox(width: 6),
-              RoundIconBtn(
-                Icons.delete_outline,
-                size: btnSize,
-                color: scheme.error,
-                tooltip: context.l10n.deleteSection,
-                onTap: () => _remove(context, ref),
-              ),
-            ],
+            const SizedBox(height: 4),
+            _Preview(draft: draft, enabled: on),
           ],
         ),
       ),
@@ -1110,6 +1126,7 @@ class _NameChip extends StatelessWidget {
           child: Text(
             name.characters.take(6).toString(),
             maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             softWrap: false,
             style: context.texts.labelMedium!.copyWith(
               fontWeight: FontWeight.w600,
@@ -1124,12 +1141,11 @@ class _NameChip extends StatelessWidget {
   }
 }
 
-/// 一行预览:折叠(画师串等)显示成它的名字,其余照定稿写法。
-/// 分区预览的行高(bodyMedium 14 × 1.43),行的对齐按它算。
-const _previewLineHeight = 20.0;
-
+/// 正文独占整行宽度。折叠(画师串等)只显示名字,其余按标签自然换行。
 class _Preview extends StatelessWidget {
   const _Preview({required this.draft, required this.enabled});
+
+  static final _tightComma = RegExp(r',(?=\S)');
 
   final String draft;
   final bool enabled;
@@ -1139,7 +1155,7 @@ class _Preview extends StatelessWidget {
     final scheme = context.scheme;
     // 停用:字灰掉再加一道删除线,一眼看出这一格不进载荷
     final style = context.texts.bodyMedium!.copyWith(
-      height: _previewLineHeight / 14,
+      height: 1.5,
       fontSize: 14,
       color: enabled ? scheme.onSurfaceVariant : scheme.outline,
       decoration: enabled ? null : TextDecoration.lineThrough,
@@ -1185,7 +1201,8 @@ class _Preview extends StatelessWidget {
                   ),
                 ),
               )
-            : TextSpan(text: p.text),
+            // 只在预览里补齐逗号后的空格,避免连续标签在单词中间断行。
+            : TextSpan(text: p.text.replaceAll(_tightComma, ', ')),
       );
     }
     return Text.rich(TextSpan(children: spans), style: style);

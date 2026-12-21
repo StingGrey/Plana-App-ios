@@ -49,6 +49,7 @@ Future<T?> _sheet<T>(BuildContext context, Widget child) =>
 ///
 /// 公共部分新建一格分区,不折叠(格子名是词条标题,见 GenerateNotifier.addEntrySections)。
 /// [artist] 为 true 时按画风分区写入(画师串词典)。
+/// 灵感页加入新角色时停用旧卡。创作页多选追加时将 [disableExistingCharacters] 设为 false。
 ///
 /// 角色段有两种来源:
 ///  ① 数据源的 `characterPrompts` 字段([CodexEntry.characters]);
@@ -59,6 +60,7 @@ Future<T?> _sheet<T>(BuildContext context, Widget child) =>
   WidgetRef ref,
   CodexEntry e, {
   bool artist = false,
+  bool disableExistingCharacters = true,
 }) {
   final gen = ref.read(generateProvider);
   final isNai = providerOfModel(gen.params.model) == GenProvider.nai;
@@ -72,8 +74,9 @@ Future<T?> _sheet<T>(BuildContext context, Widget child) =>
   // 字段里带角色段 → 直接用;否则退回内联写法的拆分
   final fromField = [
     for (final c in e.characters)
-      for (final slot in c.slots.isEmpty ? const [0] : c.slots)
-        (index: slot, positive: c.prompt.trim(), negative: ''),
+      if (c.prompt.trim().isNotEmpty)
+        for (final slot in c.slots.isEmpty ? const [0] : c.slots)
+          (index: slot, positive: c.prompt.trim(), negative: ''),
   ];
   final split = fromField.isEmpty ? splitCodexCharacters(e.tags) : null;
   final chars = fromField.isNotEmpty
@@ -97,7 +100,7 @@ Future<T?> _sheet<T>(BuildContext context, Widget child) =>
         positive: c.positive,
         negative: c.negative,
       ),
-  ]);
+  ], disableExisting: disableExistingCharacters);
   return (added: added, dropped: chars.length - added);
 }
 
