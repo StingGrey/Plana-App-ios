@@ -231,7 +231,7 @@ class _InspirationPageState extends ConsumerState<InspirationPage>
           avatar: tagPreviewOf(e, pubPreview),
           source: e.id,
         ),
-    ]);
+    ], disableExisting: true);
     if (added == 0) {
       hintSnack(
         context,

@@ -135,28 +135,18 @@ class GenerateNotifier extends Notifier<GenerateState> {
   /// 几个。静默截断是不行的:词条里明明有 4 个角色,进来只剩 2 个而不吭声,
   /// 用户只会以为是解析出了错。
   int addCharactersFilled(
-    List<({String name, String positive, String negative})> items,
-  ) {
-    if (items.isEmpty) return 0;
-    final room = maxCharactersOf(state.params.model) - state.characters.length;
-    if (room <= 0) return 0;
-    // 逐个挑位:每加一个都要把它自己算进「已占用」,否则整批全落同一格
-    final add = <CharacterPrompt>[];
-    for (final it in items.take(room)) {
-      add.add(
-        CharacterPrompt(
-          id: _newId(),
-          name: it.name,
-          positive: it.positive,
-          negative: it.negative,
-          position: _spawnPos([...state.characters, ...add]),
-        ),
-      );
-    }
-    state = state.copyWith(characters: [...state.characters, ...add]);
-    openPanel(Panel.characters);
-    return add.length;
-  }
+    List<({String name, String positive, String negative})> items, {
+    bool disableExisting = false,
+  }) => addNamedCharactersFrom([
+    for (final it in items)
+      (
+        name: it.name,
+        positive: it.positive,
+        negative: it.negative,
+        avatar: null,
+        source: null,
+      ),
+  ], disableExisting: disableExisting);
 
   /// AI 助手整体**替换**角色列表(带名字与站位)。见 [buildAgentCharacters]。
   ///
@@ -267,6 +257,7 @@ class GenerateNotifier extends Notifier<GenerateState> {
   /// 灵感页「加入角色」/ 角色卡头「角色库」:带名追加(名字取自角色条目,
   /// 头像取条目预览,[source] 是条目 id),尊重张数上限(按模型取,见
   /// maxCharactersOf),超出静默截断(对齐 web availableSlots 语义)。返回实际加入条数。
+  /// [disableExisting] 只在灵感页使用。新角色确实加入后才停用旧卡,同批新卡一起启用。
   int addNamedCharactersFrom(
     List<
       ({
@@ -277,13 +268,19 @@ class GenerateNotifier extends Notifier<GenerateState> {
         String? source,
       })
     >
-    chars,
-  ) {
-    final cap = maxCharactersOf(state.params.model);
-    final base = [...state.characters];
-    var added = 0;
-    for (final c in chars) {
-      if (base.length >= cap) break;
+    chars, {
+    bool disableExisting = false,
+  }) {
+    final room = maxCharactersOf(state.params.model) - state.characters.length;
+    if (room <= 0 || chars.isEmpty) return 0;
+    final incoming = chars.take(room);
+    final disable =
+        disableExisting && incoming.any((c) => c.positive.trim().isNotEmpty);
+    final base = [
+      for (final c in state.characters)
+        if (disable && c.enabled) c.copyWith(enabled: false) else c,
+    ];
+    for (final c in incoming) {
       base.add(
         CharacterPrompt(
           id: _newId(),
@@ -295,13 +292,10 @@ class GenerateNotifier extends Notifier<GenerateState> {
           source: c.source,
         ),
       );
-      added++;
     }
-    if (added > 0) {
-      state = state.copyWith(characters: base);
-      openPanel(Panel.characters);
-    }
-    return added;
+    state = state.copyWith(characters: base);
+    openPanel(Panel.characters);
+    return incoming.length;
   }
 
   /// 角色卡点头像换人:名字、正负向、头像、来源整份换成库条目的,站位和开关不动。
