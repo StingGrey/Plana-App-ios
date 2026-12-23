@@ -520,6 +520,8 @@
   "@expandHint": {"placeholders": {"w": {"type": "int"}, "h": {"type": "int"}}},
   "censorMosaic": "马赛克",
   "censorSolid": "纯色",
+  "censorStripes": "横条",
+  "censorStripeGap": "横条间隔",
   "colorBlack": "黑",
   "colorDarkGray": "深灰",
   "colorLightGray": "浅灰",

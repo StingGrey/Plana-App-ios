@@ -9,12 +9,13 @@ library;
 
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' show Rect;
 
 import 'package:flutter/foundation.dart' show compute;
 import 'package:image/image.dart' as img;
 
 import '../../l10n/l10n.dart';
-import 'inpaint_ops.dart' show MaskGrid;
+import 'inpaint_ops.dart' show MaskGrid, kStripeGapMin, kStripeGapMax;
 
 /// 打码样式。
 ///
@@ -26,12 +27,16 @@ enum CensorStyle {
 
   /// 纯色:整块盖死(强制不透明 —— 透明像素也要覆盖,否则形状还在)。
   solid,
+
+  /// 横条:条内不透明,间隙保留原图。
+  stripes,
 }
 
 extension CensorStyleX on CensorStyle {
   String get label => switch (this) {
     CensorStyle.mosaic => l10nNow.censorMosaic,
     CensorStyle.solid => l10nNow.censorSolid,
+    CensorStyle.stripes => l10nNow.censorStripes,
   };
 }
 
@@ -39,7 +44,7 @@ extension CensorStyleX on CensorStyle {
 const int kCensorBlockMin = 1;
 const int kCensorBlockMax = 12;
 
-/// 纯色档的可选填充色(0xAARRGGBB)。
+/// 纯色和横条的可选填充色(0xAARRGGBB)。
 ///
 /// 只给中性灰阶:打码是**遮盖**,不是装饰 —— 花哨的颜色只会把视线更往那儿引。
 /// 黑白两端覆盖了绝大多数成品的做法,中间两档留给深浅背景上的过渡。
@@ -78,17 +83,63 @@ typedef CensorReq = ({
 int defaultCensorBlock(int w, int h) =>
     (math.max(w, h) / 40 / 8).round().clamp(2, kCensorBlockMax);
 
+/// 默认粗细与间隔随图长边缩放。手调间隔时条本身的粗细不变。
+({int thickness, int gap}) defaultCensorStripes(MaskGrid grid) {
+  final pitch = (math.max(grid.imgW, grid.imgH) / 80).round().clamp(4, 16);
+  final thickness = (pitch * 5 / 8).round();
+  return (thickness: thickness, gap: pitch - thickness);
+}
+
+/// 预览和导出共用原图像素坐标。只裁剪显示区域,保留完整遮罩供切换样式和撤销。
+List<Rect> censorStripeRects(MaskGrid grid, {int? gap}) {
+  final defaults = defaultCensorStripes(grid);
+  final thickness = defaults.thickness;
+  final pitch =
+      thickness + (gap ?? defaults.gap).clamp(kStripeGapMin, kStripeGapMax);
+  final stripes = <Rect>[];
+  // 每个区域从第一根横条开始,大间隔也不会让小框整个落空。
+  // displayRects 从上到下扫描,只需记住上一行各列所属区域的起点。
+  final origins = List<int>.filled(grid.gw, 0);
+  for (final row in grid.displayRects()) {
+    final top = row.top.toInt();
+    final bottom = math.min(row.bottom.toInt(), grid.imgH);
+    final right = math.min(row.right, grid.imgW.toDouble());
+    final gx0 = row.left.toInt() ~/ 8, gx1 = row.right.toInt() ~/ 8;
+    final above = (top ~/ 8 - 1) * grid.gw;
+    var origin = top;
+    if (above >= 0) {
+      for (var gx = gx0; gx < gx1; gx++) {
+        if (grid.cells[above + gx] == 0) continue;
+        origin = origins[gx];
+        break;
+      }
+    }
+    origins.fillRange(gx0, gx1, origin);
+    for (var y = top - (top - origin) % pitch; y < bottom; y += pitch) {
+      final start = math.max(top, y);
+      final end = math.min(bottom, y + thickness);
+      if (start < end) {
+        stripes.add(
+          Rect.fromLTRB(row.left, start.toDouble(), right, end.toDouble()),
+        );
+      }
+    }
+  }
+  return stripes;
+}
+
 /// 在 [png] 上按 [mask] 打码,返回新的 PNG 字节(后台 isolate)。
 ///
-/// [mask] 是 [MaskGrid.encode] 的字节;[block] 单位为格;[color] 是纯色档的
-/// 填充色(0xAARRGGBB,alpha 会被忽略 —— 打码必须不透明)。
+/// [mask] 是 [MaskGrid.encode] 的字节;[block] 单位为格;[color] 是纯色和横条的
+/// 填充色(0xAARRGGBB,忽略 alpha)。[stripeGap] 是横条间保留的原图像素行数。
 Future<Uint8List> censorPng(
   Uint8List png,
   Uint8List mask, {
   required CensorStyle style,
   required int block,
   int color = kCensorColorDefault,
-}) => compute(censorPngSync, (
+  int? stripeGap,
+}) => compute((CensorReq req) => censorPngSync(req, stripeGap: stripeGap), (
   png: png,
   mask: mask,
   style: style,
@@ -100,7 +151,7 @@ Future<Uint8List> censorPng(
 ///
 /// 解码失败或**遮罩尺寸与图不符**时原样返回 —— 尺寸对不上多半是扩图/裁切后
 /// 拿了旧遮罩,这时候硬打只会盖错地方,不如什么都不做交给上层报错。
-Uint8List censorPngSync(CensorReq arg) {
+Uint8List censorPngSync(CensorReq arg, {int? stripeGap}) {
   final png = arg.png;
   final mask = arg.mask;
   final style = arg.style;
@@ -110,13 +161,38 @@ Uint8List censorPngSync(CensorReq arg) {
   final grid = MaskGrid(src.width, src.height);
   if (!grid.decodeInto(mask)) return png;
 
+  final w = src.width, h = src.height;
+  if (style != CensorStyle.mosaic) {
+    final rects = style == CensorStyle.stripes
+        ? censorStripeRects(grid, gap: stripeGap)
+        : grid.displayRects();
+    // 索引图要先展开,否则写入的颜色会被当成调色板下标。
+    final out = src.hasPalette
+        ? src.convert(format: img.Format.uint8, numChannels: 4)
+        : src;
+    final color = img.ColorRgba8(
+      (arg.color >> 16) & 0xFF,
+      (arg.color >> 8) & 0xFF,
+      arg.color & 0xFF,
+      255,
+    ).convert(format: out.format);
+    for (final r in rects) {
+      // fillRect 含右、下边界,Rect 不含。
+      img.fillRect(
+        out,
+        x1: r.left.toInt(),
+        y1: r.top.toInt(),
+        x2: r.right.toInt() - 1,
+        y2: r.bottom.toInt() - 1,
+        color: color,
+        alphaBlend: false,
+      );
+    }
+    return Uint8List.fromList(img.encodePng(out));
+  }
+
   final block = blockArg.clamp(kCensorBlockMin, kCensorBlockMax);
   final bpx = block * 8;
-  final w = src.width, h = src.height;
-  // alpha 一律丢弃:半透明的"码"等于没打
-  final sr = (arg.color >> 16) & 0xFF;
-  final sg = (arg.color >> 8) & 0xFF;
-  final sb = arg.color & 0xFF;
 
   /// 块均值缓存:同一块里的多个格子只算一次。key = 块左上角的像素行主序下标
   /// (bx < w,故 by*w+bx 唯一;别拿格数 gw 当行宽,那会撞键)。
@@ -143,14 +219,6 @@ Uint8List censorPngSync(CensorReq arg) {
       if (grid.cells[gy * grid.gw + gx] == 0) continue;
       final cx = gx * 8, cy = gy * 8;
       final cx1 = math.min(w, cx + 8), cy1 = math.min(h, cy + 8);
-      if (style == CensorStyle.solid) {
-        for (var y = cy; y < cy1; y++) {
-          for (var x = cx; x < cx1; x++) {
-            src.setPixelRgba(x, y, sr, sg, sb, 255);
-          }
-        }
-        continue;
-      }
       // 马赛克:填所在**块**的均值,但只填这一格 —— 块对齐保证观感是
       // 整齐的马赛克,按格填保证不越出用户涂的范围(不多盖也不少盖)。
       final bx = cx ~/ bpx * bpx, by = cy ~/ bpx * bpx;

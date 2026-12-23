@@ -434,6 +434,8 @@
   "expandHint": "Original {w}×{h}; added space is split evenly on both sides (64-aligned)",
   "censorMosaic": "Mosaic",
   "censorSolid": "Solid",
+  "censorStripes": "Stripes",
+  "censorStripeGap": "Stripe gap",
   "colorBlack": "Black",
   "colorDarkGray": "Dark Gray",
   "colorLightGray": "Light Gray",

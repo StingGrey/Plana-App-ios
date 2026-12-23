@@ -840,10 +840,14 @@ Future<({Uint8List png, int width, int height})> blendInpaintResult({
   }
 }
 
+/// 横条之间保留的原图高度,单位为原图像素。
+const int kStripeGapMin = 1;
+const int kStripeGapMax = 32;
+
 /// 重绘编辑器的工具偏好。
 ///
 /// 只记**「我习惯怎么用」**,不记**「这一张要怎么处理」**。所以:
-///  * 记:笔刷、强度、偏位、上次停在哪一档、打码的样式与颜色、自动识别的部位;
+///  * 记:笔刷、强度、偏位、上次停在哪一档、打码的样式与颜色、手设的横条间隔、自动识别的部位;
 ///  * 不记:画笔/橡皮(上次停在橡皮的话,下次进来空遮罩选着橡皮,什么也擦不了)、
 ///    局部框(那是这一张发多大范围)、马赛克块大小(**故意**每次按图长边重算,
 ///    记住会让不同尺寸的图强度乱跳)。
@@ -855,6 +859,7 @@ class InpaintPrefs {
     this.mode = 'paint',
     this.censorStyle = 'mosaic',
     this.censorColor = 0xFF000000,
+    this.stripeGap,
     this.censorParts = kCensorPartsAll,
   });
 
@@ -870,11 +875,14 @@ class InpaintPrefs {
   /// 是要跨版本读回来的。认不出的值一律回落 `paint`。
   final String mode;
 
-  /// 打码样式:`mosaic` / `solid`。同样存字符串,理由同上。
+  /// 打码样式:`mosaic` / `solid` / `stripes`。同样存字符串,理由同上。
   final String censorStyle;
 
-  /// 打码的纯色填充色(0xAARRGGBB)。
+  /// 纯色和横条共用的填充色(0xAARRGGBB)。
   final int censorColor;
+
+  /// 手动指定的横条间隔(px)。未设置或恢复默认时按当前图片尺寸计算。
+  final int? stripeGap;
 
   /// 自动识别要涂的部位,存 `CensorClass` 的名字(理由同上),见 [kCensorPartsAll]。
   ///
@@ -889,6 +897,7 @@ class InpaintPrefs {
     'mode': mode,
     'censorStyle': censorStyle,
     'censorColor': censorColor,
+    if (stripeGap != null) 'stripeGap': stripeGap,
     'censorParts': censorParts.toList(),
   };
 
@@ -901,8 +910,16 @@ class InpaintPrefs {
       'censor' => 'censor',
       _ => 'paint',
     },
-    censorStyle: j['censorStyle'] == 'solid' ? 'solid' : 'mosaic',
+    censorStyle: switch (j['censorStyle']) {
+      'solid' => 'solid',
+      'stripes' => 'stripes',
+      _ => 'mosaic',
+    },
     censorColor: (j['censorColor'] as num?)?.toInt() ?? 0xFF000000,
+    stripeGap: switch (j['stripeGap']) {
+      final int px => px.clamp(kStripeGapMin, kStripeGapMax),
+      _ => null,
+    },
     censorParts: switch (j['censorParts']) {
       final List<dynamic> l => {
         for (final v in l)

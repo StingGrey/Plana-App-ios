@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plana_app/features/inpaint/censor_detect.dart';
+import 'package:plana_app/features/inpaint/censor_ops.dart';
 import 'package:plana_app/features/inpaint/inpaint_ops.dart';
 
 /// 重绘蒙版按图记忆的编解码。
@@ -112,6 +113,22 @@ void _prefsTests() {
       expect(back.censorStyle, 'solid');
       expect(back.censorColor, 0xFFFFFFFF);
       expect(back.censorParts, {'penis', 'pussy'});
+    });
+
+    test('所有打码样式都能按名称恢复', () {
+      for (final style in CensorStyle.values) {
+        final prefs = InpaintPrefs(censorStyle: style.name);
+        expect(InpaintPrefs.fromJson(prefs.toJson()).censorStyle, style.name);
+      }
+    });
+
+    test('横条间隔记住手调值,缺省时按图计算,异常值不越界', () {
+      const p = InpaintPrefs(censorStyle: 'stripes', stripeGap: 12);
+      expect(InpaintPrefs.fromJson(p.toJson()).stripeGap, 12);
+      expect(InpaintPrefs.fromJson(const {}).stripeGap, isNull);
+      expect(InpaintPrefs.fromJson({'stripeGap': 'x'}).stripeGap, isNull);
+      expect(InpaintPrefs.fromJson({'stripeGap': -1}).stripeGap, kStripeGapMin);
+      expect(InpaintPrefs.fromJson({'stripeGap': 80}).stripeGap, kStripeGapMax);
     });
 
     test('旧版本存的 JSON(没有新字段)读回来是默认值', () {
