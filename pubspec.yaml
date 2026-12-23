@@ -147,9 +147,8 @@ flutter:
     # 的真实几何(背景色 + inset 16% 前景 + 裁到中心 72dp)预合成好的
     # 256²,画出来与桌面图标一致。改图标后重跑 scratchpad/mkasset.py。
     - assets/app_icon.png
-    # NAI T5 词表 —— 与 web(novelai_web_ui)同一份 JSON,字节级同源拷贝。
-    # token 读数与 web 逐数一致的根基,消费方 lib/core/util/nai_tokenizer.dart。
-    - assets/t5_tokenizer.json
+    # NAI T5 词表，由 dart run tool/build_t5_vocab.dart 从原始 JSON 提取并压缩。
+    - assets/t5_vocab.json.gz
     # 自动打码的检测模型:deepghs/anime_censor_detection v1.0_n(YOLOv8n,MIT),
     # 转成 Core ML 包(FP16 权重,6MB),由 iOS 原生侧在设备上编译后推理
     # (tool/ios/SceneDelegate.swift 的 CensorModelBridge)。输入输出与原来的
@@ -162,28 +161,29 @@ flutter:
     - assets/models/censor_n.mlpackage/Data/com.apple.CoreML/weights/
     - assets/fonts/licenses/
 
+  # 只声明离线样字，完整字体由用户选中后下载。
   fonts:
-    - family: KNMaiyuan
+    - family: PlanaSample01
       fonts:
-        - asset: assets/fonts/KNMaiyuan.ttf
-    - family: ChildFunSans
+        - asset: assets/fonts/previews/PlanaSample01.ttf
+    - family: PlanaSample02
       fonts:
-        - asset: assets/fonts/ChildFunSans.ttf
-    - family: ZCOOLKuaiLe
+        - asset: assets/fonts/previews/PlanaSample02.ttf
+    - family: PlanaSample03
       fonts:
-        - asset: assets/fonts/ZCOOLKuaiLe.ttf
-    - family: BlackSugarPlumCandy
+        - asset: assets/fonts/previews/PlanaSample03.ttf
+    - family: PlanaSample04
       fonts:
-        - asset: assets/fonts/BlackSugarPlumCandy.ttf
-    - family: OpenDyslexic
+        - asset: assets/fonts/previews/PlanaSample04.ttf
+    - family: PlanaSample05
       fonts:
-        - asset: assets/fonts/OpenDyslexic.otf
-    - family: Grandstander
+        - asset: assets/fonts/previews/PlanaSample05.otf
+    - family: PlanaSample06
       fonts:
-        - asset: assets/fonts/Grandstander.ttf
-    - family: Itim
+        - asset: assets/fonts/previews/PlanaSample06.ttf
+    - family: PlanaSample07
       fonts:
-        - asset: assets/fonts/Itim.ttf
-    - family: DynaPuff
+        - asset: assets/fonts/previews/PlanaSample07.ttf
+    - family: PlanaSample08
       fonts:
-        - asset: assets/fonts/DynaPuff.ttf
+        - asset: assets/fonts/previews/PlanaSample08.ttf

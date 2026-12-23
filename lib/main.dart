@@ -17,6 +17,7 @@ import 'core/store/app_stores.dart';
 import 'core/store/gen_settings.dart';
 import 'core/theme/app_fonts.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/font_store.dart';
 import 'core/theme/theme_settings.dart';
 import 'core/ui/ime_shift_select.dart';
 import 'core/ui/input_focus_guard.dart';
@@ -65,12 +66,20 @@ Future<void> _boot() async {
   final creds = await CredentialStore.open(stores.prefs);
   await tagDbReady;
   final themeInit = loadThemeSettings(stores.prefs);
+  final fontStore = FontStore();
+  final fonts = await fontStore.restore(themeInit.fonts);
   runApp(
     ProviderScope(
       overrides: [
         appStoresProvider.overrideWithValue(stores),
         secureStorageProvider.overrideWithValue(creds),
-        themeInitProvider.overrideWithValue(themeInit),
+        fontStoreProvider.overrideWithValue(fontStore),
+        themeInitProvider.overrideWithValue(
+          themeInit.copyWith(
+            chineseFont: fonts.chinese,
+            englishFont: fonts.english,
+          ),
+        ),
         localTagDbProvider.overrideWithValue(tagDb),
       ],
       child: const PlanaApp(),
@@ -114,7 +123,7 @@ void _registerBundledLicenses() {
       'Source: https://github.com/Miint-Sunny/nai5-prompting',
     );
     yield const LicenseEntryWithLineBreaks(
-      ['t5_tokenizer.json'],
+      ['t5_vocab.json.gz (t5_tokenizer.json)'],
       'Copyright Anlatan. Bundled solely for client-side NovelAI token counting.',
     );
   });

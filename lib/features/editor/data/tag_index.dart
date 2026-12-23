@@ -20,8 +20,8 @@ import 'suggestions.dart';
 ///        | 中文段 | 中文记录数 | 拼音表 | 拼音字数
 /// 条目段 按热度降序:u16+标签 | u16+首段译名 | u32 热度 | u8 类目 | u16+别名(逗号连,
 ///        含 `/lh` 这类快捷别名)
-/// 键段   u16+键 | u32 注音条目 | u16 译名字节数 | u32 帖子数条目 | u32 角色条目
-/// 哈希表 u32 × 槽数(2 的幂),存键记录偏移,0 为空;FNV-1a + 线性探测
+/// 键段   仅存不能直接引用正名的键:u16+键 | u32 注音条目 | u16 译名字节数 | u32 帖子数条目 | u32 角色条目
+/// 哈希表 u32 × 槽数(2 的幂),存键记录偏移或带标志的条目偏移,0 为空;FNV-1a + 线性探测
 /// 中文段 按热度降序,只收有中文叫法的条目:u32 条目 | u8 类目 | u8 首段译名带不带汉字
 ///        | u8 叫法数 | 叫法 × (u8+串)。叫法 = 译名的其余几段 + 同义词表([kTagZhTsv]);
 ///        首段译名不重复存,直接读条目里那份
@@ -45,7 +45,14 @@ const kTagZhTsv = 'assets/danbooru_zh.tsv';
 const kPinyinTsv = 'assets/zh_pinyin.tsv';
 
 const _magic = 0x58495450; // 'PTIX'
-const _version = 3;
+const _version = 4;
+
+// 正名键若各口径都指向同一条目，槽内直接存条目偏移。高三位标记直接引用、
+// 帖子数和角色是否命中。其余键仍用独立记录，保留别名、不同译长和撞名语义。
+const _direct = 1 << 31;
+const _withPost = 1 << 30;
+const _withChar = 1 << 29;
+const _offsetMask = _withChar - 1;
 const _headerSize = 48;
 
 /// 汉字(CJK 统一表意文字基本区 + 扩展 A)。
@@ -347,7 +354,6 @@ class TagIndexSpec {
     final hashes = <int>[];
     for (final k in keys) {
       final kb = utf8.encode(k);
-      recAt.add(w.length);
       hashes.add(_fnv1a(kb));
       final meta = metaRow[k];
       final trans = transOf(k);
@@ -356,6 +362,20 @@ class TagIndexSpec {
       }
       final post = postRow[k];
       final char = charRow[k];
+      if (meta != null &&
+          (post == null || post == meta) &&
+          (char == null || char == meta) &&
+          trans == rows[meta].zh &&
+          k == rows[meta].tag.replaceAll('_', ' ')) {
+        recAt.add(
+          _direct |
+              rowAt[meta] |
+              (post == null ? 0 : _withPost) |
+              (char == null ? 0 : _withChar),
+        );
+        continue;
+      }
+      recAt.add(w.length);
       w
         ..u16(kb.length)
         ..bytes(kb)
@@ -364,6 +384,8 @@ class TagIndexSpec {
         ..u32(post == null ? 0 : rowAt[post])
         ..u32(char == null ? 0 : rowAt[char]);
     }
+
+    if (w.length > _offsetMask) throw StateError('离线词库索引超出偏移范围');
 
     // 负载不超过 3/4,线性探测平均一两次就中
     var slots = 1;
@@ -530,37 +552,28 @@ class TagIndex implements OfflineTagMeta {
 
   @override
   String? transOf(String key) {
-    final p = _find(key);
-    if (p < 0) return null;
-    final row = _u32(p);
-    final len = _u16(p + 4);
-    if (row == 0 || len == 0) return null;
-    return _str(row + 2 + _u16(row) + 2, len);
+    final hit = _find(key);
+    if (hit == null || hit.meta == 0 || hit.length == 0) return null;
+    return _str(hit.meta + 2 + _u16(hit.meta) + 2, hit.length);
   }
 
   @override
   int? countOf(String key) {
-    final p = _find(key);
-    if (p < 0) return null;
-    final row = _u32(p);
+    final row = _find(key)?.meta ?? 0;
     return row == 0 ? null : _rowCount(row);
   }
 
   /// 清洗过的词([cleanPromptToken] 口径)→ 词库帖子数;没收的回 0。
   int postCountOf(String token) {
-    final p = _find(token);
-    if (p < 0) return 0;
-    final row = _u32(p + 6);
-    return row == 0 ? 0 : _rowCount(row);
+    final row = _postRowOf(token);
+    return row == null ? 0 : _rowCount(row);
   }
 
   /// 分词集合 → 命中的角色标签,按热度降序。
   List<CharacterTag> charactersIn(Iterable<String> tokens) {
     final hit = <int>{};
     for (final t in tokens) {
-      final p = _find(t);
-      if (p < 0) continue;
-      final row = _u32(p + 10);
+      final row = _find(t)?.character ?? 0;
       if (row != 0) hit.add(row);
     }
     if (hit.isEmpty) return const [];
@@ -576,9 +589,7 @@ class TagIndex implements OfflineTagMeta {
   };
 
   int? _postRowOf(String token) {
-    final p = _find(token);
-    if (p < 0) return null;
-    final row = _u32(p + 6);
+    final row = _find(token)?.post ?? 0;
     return row == 0 ? null : row;
   }
 
@@ -964,15 +975,41 @@ class TagIndex implements OfflineTagMeta {
     );
   }
 
-  /// 键记录里键之后那几个字段的起点;没有这个键回 -1。
-  int _find(String key) {
+  /// 下划线替换只作用于库里的正名。按 UTF-8 字节比较，不在查询时解码整行。
+  bool _matchesTag(int row, Uint8List key) {
+    if (_u16(row) != key.length) return false;
+    for (var i = 0; i < key.length; i++) {
+      final byte = _b[row + 2 + i];
+      if ((byte == 0x5F ? 0x20 : byte) != key[i]) return false;
+    }
+    return true;
+  }
+
+  ({int meta, int length, int post, int character})? _find(String key) {
     final kb = utf8.encode(key);
     var s = _fnv1a(kb) & _mask;
     while (true) {
       final rec = _u32(_tableOff + s * 4);
-      if (rec == 0) return -1;
-      if (_u16(rec) == kb.length && _startsWith(rec + 2, kb.length, kb)) {
-        return rec + 2 + kb.length;
+      if (rec == 0) return null;
+      if (rec & _direct != 0) {
+        final row = rec & _offsetMask;
+        if (_matchesTag(row, kb)) {
+          return (
+            meta: row,
+            length: _u16(row + 2 + kb.length),
+            post: rec & _withPost != 0 ? row : 0,
+            character: rec & _withChar != 0 ? row : 0,
+          );
+        }
+      } else if (_u16(rec) == kb.length &&
+          _startsWith(rec + 2, kb.length, kb)) {
+        final p = rec + 2 + kb.length;
+        return (
+          meta: _u32(p),
+          length: _u16(p + 4),
+          post: _u32(p + 6),
+          character: _u32(p + 10),
+        );
       }
       s = (s + 1) & _mask;
     }

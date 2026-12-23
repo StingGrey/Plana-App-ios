@@ -136,6 +136,18 @@ abstract class AppLocalizations {
   /// **'英文字体'**
   String get englishFont;
 
+  /// No description provided for @fontDownloading.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载中'**
+  String get fontDownloading;
+
+  /// No description provided for @fontDownloadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'字体下载或加载失败，请重试'**
+  String get fontDownloadFailed;
+
   /// No description provided for @cancel.
   ///
   /// In zh, this message translates to:

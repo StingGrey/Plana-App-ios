@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,8 +8,24 @@ import 'package:plana_app/core/store/app_stores.dart';
 import 'package:plana_app/core/theme/app_fonts.dart';
 import 'package:plana_app/core/theme/app_theme.dart';
 import 'package:plana_app/core/theme/theme_settings.dart';
+import 'package:plana_app/core/theme/font_store.dart';
 import 'package:plana_app/features/profile/appearance_page.dart';
 import 'package:plana_app/features/profile/widgets/font_picker.dart';
+
+class _Store extends FontStore {
+  final requests = <AppFont>[];
+  final pending = <AppFont, Completer<void>>{};
+
+  @override
+  Future<bool> available(AppFont font) async => false;
+
+  @override
+  Future<void> ensure(AppFont font, {ValueChanged<double>? progress}) async {
+    requests.add(font);
+    progress?.call(.42);
+    await pending[font]?.future;
+  }
+}
 
 void main() {
   test('中英文分别存取，旧存档、未知字体和错放的字体各自回退', () {
@@ -57,9 +75,13 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final stores = AppStores.ephemeral();
+    final store = _Store();
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [appStoresProvider.overrideWithValue(stores)],
+        overrides: [
+          appStoresProvider.overrideWithValue(stores),
+          fontStoreProvider.overrideWithValue(store),
+        ],
         child: Consumer(
           builder: (_, ref, _) {
             final fonts = ref.watch(themeSettingsProvider).fonts;
@@ -91,18 +113,23 @@ void main() {
             matching: find.text(picker.sample),
           ),
         );
-        expect(sample.style!.fontFamily, item.value!.family ?? systemFamily);
+        expect(
+          sample.style!.fontFamily,
+          item.value!.previewFamily ?? systemFamily,
+        );
         expect(sample.style!.inherit, isFalse);
       }
       await tester.tap(items.at(picker.options.indexOf(choice)));
       await tester.pumpAndSettle();
       expect(
         tester.widget<Text>(find.text(picker.sample)).style!.fontFamily,
-        choice.family ?? systemFamily,
+        choice.previewFamily ?? systemFamily,
       );
     }
 
+    expect(store.requests, isEmpty);
     await choose(0, AppFont.maiyuan);
+    expect(store.requests, [AppFont.maiyuan]);
     await choose(1, AppFont.openDyslexic);
     expect(loadThemeSettings(stores.prefs).fonts, (
       chinese: AppFont.maiyuan,
@@ -115,5 +142,22 @@ void main() {
     ));
     await choose(1, AppFont.system);
     expect(loadThemeSettings(stores.prefs).fonts, systemFonts);
+
+    // 进度仅在当前选框内预览，完整字库就绪前不改主题，也不写入偏好。
+    final slow = store.pending[AppFont.itim] = Completer<void>();
+    await choose(1, AppFont.itim);
+    expect(find.textContaining('42%'), findsOneWidget);
+    expect(loadThemeSettings(stores.prefs).fonts, systemFonts);
+    await choose(1, AppFont.dynaPuff);
+    slow.complete();
+    await tester.pumpAndSettle();
+    expect(loadThemeSettings(stores.prefs).fonts.english, AppFont.dynaPuff);
+
+    final failed = store.pending[AppFont.plumCandy] = Completer<void>();
+    await choose(0, AppFont.plumCandy);
+    failed.completeError(Exception('offline'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(loadThemeSettings(stores.prefs).fonts.chinese, AppFont.system);
   });
 }

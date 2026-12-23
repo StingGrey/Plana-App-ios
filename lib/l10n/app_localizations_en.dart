@@ -28,6 +28,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get englishFont => 'English font';
 
   @override
+  String get fontDownloading => 'Downloading';
+
+  @override
+  String get fontDownloadFailed =>
+      'Couldn’t download or load the font. Please try again.';
+
+  @override
   String get cancel => 'Cancel';
 
   @override

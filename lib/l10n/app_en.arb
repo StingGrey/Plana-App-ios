@@ -7,6 +7,8 @@
   "interfaceFonts": "Interface fonts",
   "chineseFont": "Chinese font",
   "englishFont": "English font",
+  "fontDownloading": "Downloading",
+  "fontDownloadFailed": "Couldn’t download or load the font. Please try again.",
 
   "cancel": "Cancel",
   "undo": "Undo",
