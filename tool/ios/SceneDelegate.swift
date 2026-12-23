@@ -888,15 +888,13 @@ final class ContinuedProcessing: ContinuedProcessingHost {
 
 /// 自动打码的检测模型(Dart 侧 lib/features/inpaint/censor_infer.dart)。
 ///
-/// 模型以 Core ML 包(`.mlpackage`)作为 Flutter 资源随包分发,首次使用时在设备上
-/// 编译成 `.mlmodelc` 并缓存进 Library/Caches(按构建号区分,系统清掉了就重编)。
-/// 不在 Xcode 工程里挂模型:工程每次由 prepare_ios.sh 现生成,资源走 Flutter 更省事。
+/// 首次自动识别时由 Dart 下载并校验 Core ML 包，再把本机路径传过来。
+/// 编译结果按模型版本缓存在 Library/Caches/coreml，系统清理后可从下载包重编。
 ///
 /// 只做「张量进、张量出」:输入 `images` 是 Dart 侧备好的 [1,3,640,640] Float32
 /// (letterbox + 归一化),输出 `output0` 原样展平回去,解码与 NMS 仍在 Dart。
 /// 推理在一条串行队列上跑,不占主线程。
 final class CensorModelBridge {
-  private static let asset = "assets/models/censor_n.mlpackage/Manifest.json"
   private static let inputName = "images"
   private static let outputName = "output0"
   private static let side = 640
@@ -911,7 +909,13 @@ final class CensorModelBridge {
       guard let self else { return result(FlutterMethodNotImplemented) }
       switch call.method {
       case "load":
-        self.perform(result) { try self.loaded(); return nil }
+        guard let path = call.arguments as? String, !path.isEmpty else {
+          return result(FlutterError(code: "args", message: "缺少检测模型路径", details: nil))
+        }
+        self.perform(result) {
+          try self.load(URL(fileURLWithPath: path, isDirectory: true))
+          return nil
+        }
       case "run":
         guard let input = call.arguments as? FlutterStandardTypedData else {
           return result(FlutterError(code: "args", message: "缺少输入张量", details: nil))
@@ -938,40 +942,39 @@ final class CensorModelBridge {
     }
   }
 
-  /// 已加载的模型;没有就从缓存读,缓存也没有就现编(只在串行队列上调)。
-  private func loaded() throws -> MLModel {
-    if let model { return model }
+  /// 只在串行队列上调用。原始包已通过 SHA-256 校验，目录名包含固定版本。
+  private func load(_ package: URL) throws {
+    if model != nil { return }
+    let fm = FileManager.default
+    guard package.pathExtension == "mlpackage",
+          fm.fileExists(atPath: package.appendingPathComponent("Manifest.json").path)
+    else { throw CocoaError(.fileNoSuchFile) }
     let config = MLModelConfiguration()
     config.computeUnits = .all
-    let compiled = try compiledModelURL()
-    let m = try MLModel(contentsOf: compiled, configuration: config)
-    model = m
-    return m
-  }
-
-  private func compiledModelURL() throws -> URL {
-    let fm = FileManager.default
-    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
     let dir = try fm.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
       .appendingPathComponent("coreml", isDirectory: true)
-    let target = dir.appendingPathComponent("censor_n-\(build).mlmodelc", isDirectory: true)
-    if fm.fileExists(atPath: target.path) { return target }
-
-    let key = FlutterDartProject.lookupKey(forAsset: Self.asset)
-    guard let manifest = Bundle.main.path(forResource: key, ofType: nil) else {
-      throw CocoaError(.fileNoSuchFile)
+    let key = package.deletingPathExtension().lastPathComponent
+    let target = dir.appendingPathComponent("\(key).mlmodelc", isDirectory: true)
+    if fm.fileExists(atPath: target.path) {
+      // 系统升级或缓存损坏导致无法加载时，从本地原包重编，无需重新下载。
+      if let cached = try? MLModel(contentsOf: target, configuration: config) {
+        model = cached
+        return
+      }
+      try fm.removeItem(at: target)
     }
-    let package = URL(fileURLWithPath: manifest).deletingLastPathComponent()
     let temp = try MLModel.compileModel(at: package)
-    // 旧构建号编出来的那份一并清掉
-    try? fm.removeItem(at: dir)
     try fm.createDirectory(at: dir, withIntermediateDirectories: true)
     try fm.moveItem(at: temp, to: target)
-    return target
+    model = try MLModel(contentsOf: target, configuration: config)
+    for old in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+    where old.hasPrefix("censor_n-") && old.hasSuffix(".mlmodelc") && old != target.lastPathComponent {
+      try? fm.removeItem(at: dir.appendingPathComponent(old))
+    }
   }
 
   private func run(_ data: Data) throws -> FlutterStandardTypedData {
-    let model = try loaded()
+    guard let model else { throw CocoaError(.fileNoSuchFile) }
     let count = 3 * Self.side * Self.side
     guard data.count == count * MemoryLayout<Float>.size else {
       throw CocoaError(.coderInvalidValue)
@@ -1148,7 +1151,7 @@ final class UpscaleModelBridge {
   }
 
   /// 编译好的模型缓存在 Library/Caches/coreml-upscale/<名字>-<版本>.mlmodelc。**不和打码模型
-  /// 共用目录**:那边换构建号时会把自己的整个目录清掉。系统清了缓存就从下载好的包重编。
+  /// 共用目录**，两者可分别清理。系统清了缓存就从下载好的包重编。
   private func compiledModelURL(_ ref: ModelRef) throws -> URL {
     let fm = FileManager.default
     let dir = try fm.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)

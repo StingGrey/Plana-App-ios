@@ -1422,6 +1422,24 @@ class AppLocalizationsJa extends AppLocalizations {
   String get saveExpand => '保存扩图';
 
   @override
+  String censorFirstDetect(String size) {
+    return '自動検出 · $size をダウンロード';
+  }
+
+  @override
+  String censorDownloadProgress(int percent) {
+    return '検出モデルをダウンロード中 $percent%';
+  }
+
+  @override
+  String get censorDownloadFailed =>
+      'モデルのダウンロードまたは検証に失敗しました。接続と空き容量を確認してください。手動での塗りつぶしは引き続き使えます。';
+
+  @override
+  String get deleteCensorModelBody =>
+      '検出モデルとコンパイル済みキャッシュを削除しますか？次回の自動検出時に再ダウンロードします。';
+
+  @override
   String get autoDetect => '自动识别';
 
   @override
@@ -2329,7 +2347,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get imageGen => '图像生成';
 
   @override
-  String get censorModel => '自动打码模型';
+  String get censorModel => '自動検出モデル';
 
   @override
   String get community => '交流';

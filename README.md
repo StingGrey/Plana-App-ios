@@ -132,7 +132,7 @@ NAI 5 载荷契约、Argon2id 派生均由参考向量钉住,改动对不上即�
 | [quicktagcloud](https://novelai.quicktagcloud.com/) | 法典图鉴的全部数据(词条 / 画师串 / 合集 / 例图)与社区绘集的公开投稿(实时读取、不落盘)。只读接入,数据不随包分发,本应用不修改也不发布法典内容,所有内容归原作者所有 |
 | [@huggingface/tokenizers](https://github.com/huggingface/tokenizers) | T5 分词器移植的参照实现 |
 | [nai5-prompting](https://github.com/Miint-Sunny/nai5-prompting) · Miint-Sunny | AI 助手预设的漫画部分(`assets/prompts/nai5.json`,随包分发)(GPL-3.0) |
-| [anime_censor_detection](https://huggingface.co/deepghs/anime_censor_detection) · deepghs | 自动打码的检测模型(`assets/models/censor_n.mlpackage`,随包分发),即其 `censor_detect_v1.0_n`,本项目只把权重转成了 Core ML(MIT) |
+| [anime_censor_detection](https://huggingface.co/deepghs/anime_censor_detection) · deepghs | 自动打码使用 `censor_detect_v1.0_n` 的 Core ML 版本（MIT）。首次点「自动识别」下载约 6.19 MB，之后可离线识别。手动打码无需下载。 |
 | [waifu2x / nunif](https://github.com/nagadomi/nunif) · nagadomi | 本地超分的 waifu2x CUNet 模型,转成 Core ML 后按需下载(MIT) |
 | [Real-CUGAN](https://github.com/bilibili/ailab/tree/main/Real-CUGAN) · bilibili | 本地超分的 Real-CUGAN v3 模型,转成 Core ML 后按需下载(MIT) |
 | [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) · xinntao | 本地超分的 Real-ESRGAN 动漫模型,转成 Core ML 后按需下载(BSD-3-Clause) |

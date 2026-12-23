@@ -44,7 +44,7 @@ class StorageReport {
 StorageReport? lastStorageReport;
 
 /// 全量扫描。key 清单:gallery / blobs / vibeLib / vibeEnc / charLib /
-/// localGallery / preciseRef / imgCache / codexCache / tagPrev / models /
+/// localGallery / preciseRef / imgCache / codexCache / tagPrev / models / censorModel /
 /// cloudCache / temp。
 ///
 /// 分类要跟着新目录一起加 —— 漏一个,那块占用就只能沉进 [StorageReport.otherBytes]
@@ -80,8 +80,13 @@ Future<StorageReport> _scanInIsolate(
   String? cloud,
 ) => Isolate.run(() => _scanSync(sup, tmp, docs, img, cloud));
 
+/// 自动打码的原始模型包与 iOS 编译缓存，独立于超分模型清理。
+const kCensorModelsDir = 'censor_models';
+const kCensorCompiledDir = 'coreml';
+
 /// 目录 → 支持目录下的分类 key(条目数按哪个子目录、哪些后缀数)。
 const _supDirs = <String, ({String key, String? countIn, List<String> ends})>{
+  kCensorModelsDir: (key: 'censorModel', countIn: '', ends: ['.mlpackage']),
   'gallery': (key: 'gallery', countIn: 'images', ends: ['.png', '.webp']),
   'blobs': (key: 'blobs', countIn: '', ends: []),
   'vibe_library': (key: 'vibeLib', countIn: 'files', ends: []),
@@ -147,7 +152,9 @@ StorageReport _scanSync(
   // 模型在设备上编译出的 .mlmodelc 在缓存目录里(iOS 上就是临时目录),跟模型算一组
   final compiled = _treeSize(Directory('$tmp/$_upscaleCompiledDir'));
   modelBytes += compiled;
-  var tmpBytes = (tmpTree - compiled).clamp(0, tmpTree);
+  final censorCompiled = _treeSize(Directory('$tmp/$kCensorCompiledDir'));
+  bytes['censorModel'] = (bytes['censorModel'] ?? 0) + censorCompiled;
+  var tmpBytes = (tmpTree - compiled - censorCompiled).clamp(0, tmpTree);
   var outside = 0; // 既不在支持目录、也不在临时目录里的远端图缓存
   if (img != null && !img.startsWith('$sup/')) {
     final n = _treeSize(Directory(img));

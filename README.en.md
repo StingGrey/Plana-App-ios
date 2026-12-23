@@ -163,7 +163,7 @@ This project stands on the following work.
 | [quicktagcloud](https://novelai.quicktagcloud.com/) | All Codex data (entries / artist strings / collections / sample images). Read-only access; the data is not bundled, and this app neither modifies nor republishes Codex content. All content belongs to its original authors |
 | [@huggingface/tokenizers](https://github.com/huggingface/tokenizers) | Reference implementation for the T5 tokenizer port |
 | [nai5-prompting](https://github.com/Miint-Sunny/nai5-prompting) · Miint-Sunny | The comic section of the AI assistant presets (`assets/prompts/nai5.json`, bundled) (GPL-3.0) |
-| [anime_censor_detection](https://huggingface.co/deepghs/anime_censor_detection) · deepghs | Detection model for auto-censoring (`assets/models/censor_n.mlpackage`, bundled), i.e. its `censor_detect_v1.0_n`; this project only converted the weights to Core ML (MIT) |
+| [anime_censor_detection](https://huggingface.co/deepghs/anime_censor_detection) · deepghs | Detection model for auto-censoring (`assets/models/censor_n.mlpackage`, downloaded on the first Detect action, about 6.19 MB, then available offline), i.e. its `censor_detect_v1.0_n`; this project only converted the weights to Core ML (MIT) |
 | [waifu2x / nunif](https://github.com/nagadomi/nunif) · nagadomi | waifu2x CUNet model for on-device upscaling, converted to Core ML and downloaded on demand (MIT) |
 | [Real-CUGAN](https://github.com/bilibili/ailab/tree/main/Real-CUGAN) · bilibili | Real-CUGAN v3 models for on-device upscaling, converted to Core ML and downloaded on demand (MIT) |
 | [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) · xinntao | Real-ESRGAN anime model for on-device upscaling, converted to Core ML and downloaded on demand (BSD-3-Clause) |
