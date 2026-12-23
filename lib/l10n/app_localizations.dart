@@ -1186,6 +1186,12 @@ abstract class AppLocalizations {
   /// **'清空正向提示词'**
   String get clearPositivePrompt;
 
+  /// No description provided for @clearNegativePrompt.
+  ///
+  /// In zh, this message translates to:
+  /// **'清空负面提示词'**
+  String get clearNegativePrompt;
+
   /// No description provided for @clearPromptAndSections.
   ///
   /// In zh, this message translates to:
@@ -1269,6 +1275,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已清空正向提示词'**
   String get clearedPositivePrompt;
+
+  /// No description provided for @clearedNegativePrompt.
+  ///
+  /// In zh, this message translates to:
+  /// **'已清空负面提示词'**
+  String get clearedNegativePrompt;
 
   /// No description provided for @clearedPromptAndSections.
   ///
@@ -2044,6 +2056,12 @@ abstract class AppLocalizations {
   /// **'新建分区'**
   String get importNewSection;
 
+  /// No description provided for @importAppendEnd.
+  ///
+  /// In zh, this message translates to:
+  /// **'追加到末尾'**
+  String get importAppendEnd;
+
   /// No description provided for @importAppend.
   ///
   /// In zh, this message translates to:
@@ -2205,6 +2223,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'生成设置'**
   String get genSettings;
+
+  /// No description provided for @promptSections.
+  ///
+  /// In zh, this message translates to:
+  /// **'分区提示词'**
+  String get promptSections;
+
+  /// No description provided for @disablePromptSectionsQ.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭分区提示词?'**
+  String get disablePromptSectionsQ;
+
+  /// No description provided for @disablePromptSectionsBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'已有分区的画布将按顺序合并为主提示词,停用分区的标签保留为禁用状态。'**
+  String get disablePromptSectionsBody;
+
+  /// No description provided for @turnOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get turnOff;
 
   /// No description provided for @unsupportedParams.
   ///
@@ -3057,6 +3099,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'收藏'**
   String get favorites;
+
+  /// No description provided for @backToGallery.
+  ///
+  /// In zh, this message translates to:
+  /// **'返回图库'**
+  String get backToGallery;
+
+  /// No description provided for @savedAlbumName.
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存'**
+  String get savedAlbumName;
+
+  /// No description provided for @savedAlbumEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有保存到手机的照片'**
+  String get savedAlbumEmpty;
 
   /// No description provided for @vibeNoEncodingForModel.
   ///

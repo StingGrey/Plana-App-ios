@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/ui/app_modals.dart';
 import '../../core/store/app_stores.dart';
+import '../../core/store/gen_settings.dart' show promptSectionsEnabledProvider;
 import '../../core/theme/app_theme.dart';
 import '../../core/ui/fade_rise.dart';
 import '../../core/util/prompt_convert.dart' show replacePromptUnderscores;
@@ -202,7 +203,9 @@ class _EditorPageState extends ConsumerState<EditorPage>
         ? char?.name
         : sectionId != null
         ? section?.name
-        : gen0.sections.where((s) => s.isMain).firstOrNull?.name;
+        : ref.read(promptSectionsEnabledProvider)
+        ? gen0.sections.where((s) => s.isMain).firstOrNull?.name
+        : null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final gen = ref.read(generateProvider);
@@ -2337,6 +2340,7 @@ class _EditorPageState extends ConsumerState<EditorPage>
         ? units[live.first].fold!
         : null;
     final group = _groupSelOf(units, live);
+    final sectionsEnabled = ref.watch(promptSectionsEnabledProvider);
     return BatchPanel(
       key: key,
       count: live.length,
@@ -2353,8 +2357,8 @@ class _EditorPageState extends ConsumerState<EditorPage>
           ? 0
           : parseToks(_foldBodies[fold.name] ?? '').length,
       onCopy: () => _copyUnits(live),
-      // 分区只属于主提示词:角色会话不给
-      onExtract: widget.charId == null ? onExtract : null,
+      // 分区只属于主提示词且受全局开关控制:角色会话或关闭分区时不给
+      onExtract: widget.charId == null && sectionsEnabled ? onExtract : null,
       onWrap: onWrap,
       onStepMult: onStepMult,
       onClearWeight: onClearWeight,

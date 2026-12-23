@@ -38,7 +38,7 @@ const _stripPadH = 12.0; // ListView 水平 padding
 /// 屏幕上是 60,还没人发现。
 const _thumbSlotH = _thumbH + (_thumbPad + _thumbBorder) * 2;
 
-// 「›」是纯悬浮层:滚动区铺满全宽,缩略图从它底下直接穿过去,一寸不让。
+// 相册按钮在滚动区外单独占位,最后一张缩略图也能完整点到。
 const _moreSize = 44.0; // 圆钮直径
 const _moreRight = 12.0; // 距右边缘
 
@@ -582,9 +582,9 @@ class _FilmStripState extends State<FilmStrip>
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: SizedBox(
             height: _thumbSlotH,
-            child: Stack(
+            child: Row(
               children: [
-                Positioned.fill(
+                Expanded(
                   // 每条宽度按公式给定(不靠量):进出后位置立刻是对的,
                   // 补回滚动位置的位移和 _reveal 算的落点才对得上实际布局
                   child: CustomScrollView(
@@ -654,12 +654,10 @@ class _FilmStripState extends State<FilmStrip>
                     ],
                   ),
                 ),
-                // 悬浮「›」展开全部:压在缩略图之上,靠投影拉开层次
-                Positioned(
-                  top: 0,
-                  bottom: 0,
-                  right: _moreRight,
-                  child: Center(
+                Padding(
+                  padding: const EdgeInsets.only(right: _moreRight),
+                  child: Tooltip(
+                    message: context.l10n.albums,
                     child: Material(
                       color: context.raisedFill(scheme.surfaceContainerHighest),
                       elevation: 4,
@@ -667,6 +665,7 @@ class _FilmStripState extends State<FilmStrip>
                       shape: const CircleBorder(),
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
+                        key: const ValueKey('film-strip-albums-btn'),
                         onTap: () => showGalleryGrid(context),
                         child: SizedBox(
                           width: _moreSize,

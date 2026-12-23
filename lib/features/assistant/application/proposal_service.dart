@@ -3,6 +3,8 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/store/gen_settings.dart'
+    show promptSectionsEnabledProvider;
 import '../../editor/editor_models.dart' show outputOf;
 import '../../generate/agent_chars.dart';
 import '../../generate/canvas_state.dart';
@@ -223,6 +225,10 @@ class ProposalService {
 
   final Ref ref;
 
+  SectionImport get _importMode => ref.read(promptSectionsEnabledProvider)
+      ? assistantSettingsOf(ref).importTo
+      : SectionImport.clear;
+
   /// 当前画布上助手会动的那几样。
   PromptSnapshot snapshot() {
     final g = ref.read(generateProvider);
@@ -269,7 +275,7 @@ class ProposalService {
     final sent = proposalSendState(
       base,
       r,
-      assistantSettingsOf(ref).importTo,
+      _importMode,
       newId: () => 'preview${seq++}',
     );
     final mods =
@@ -301,7 +307,7 @@ class ProposalService {
   AssistantChange? importProposal(DrawProposal r, {String? targetCanvasId}) {
     final w = ref.read(canvasWorkspaceProvider);
     final target = targetCanvasId ?? w.activeId;
-    final mode = assistantSettingsOf(ref).importTo;
+    final mode = _importMode;
     final agentChars = [
       for (final c in r.characters)
         (

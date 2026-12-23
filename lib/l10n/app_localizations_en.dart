@@ -626,6 +626,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get clearPositivePrompt => 'Clear Prompt';
 
   @override
+  String get clearNegativePrompt => 'Clear Undesired Content';
+
+  @override
   String get clearPromptAndSections => 'Clear Prompt and Sections';
 
   @override
@@ -680,6 +683,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get clearedPositivePrompt => 'Prompt cleared';
+
+  @override
+  String get clearedNegativePrompt => 'Undesired content cleared';
 
   @override
   String get clearedPromptAndSections => 'Prompt and sections cleared';
@@ -1190,6 +1196,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get importNewSection => 'New Section';
 
   @override
+  String get importAppendEnd => 'Append';
+
+  @override
   String get importAppend => 'Append';
 
   @override
@@ -1304,6 +1313,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get genSettings => 'Generation Settings';
+
+  @override
+  String get promptSections => 'Prompt Sections';
+
+  @override
+  String get disablePromptSectionsQ => 'Disable prompt sections?';
+
+  @override
+  String get disablePromptSectionsBody =>
+      'Canvases with sections will be merged into the main prompt in order. Tags from disabled sections will remain disabled.';
+
+  @override
+  String get turnOff => 'Disable';
 
   @override
   String unsupportedParams(String params) {
@@ -1810,6 +1832,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get favorites => 'Favorites';
+
+  @override
+  String get backToGallery => 'Back to Gallery';
+
+  @override
+  String get savedAlbumName => 'Saved';
+
+  @override
+  String get savedAlbumEmpty => 'No saved photos yet';
 
   @override
   String get vibeNoEncodingForModel =>

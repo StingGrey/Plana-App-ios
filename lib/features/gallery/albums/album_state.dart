@@ -35,6 +35,22 @@ final gallerySaveTargetProvider = Provider<GallerySaveTarget>((ref) {
       : GallerySaveTarget.album(id);
 });
 
+/// 相册墙和批量保存共用。只在图片或归属变化时分组,切换选中项和拖动排序复用结果。
+final albumImagesProvider = Provider.autoDispose((ref) {
+  final photos = ref.watch(galleryProvider.select((g) => g.results));
+  final albums = ref.watch(albumsProvider);
+  return groupAlbumImages(albums, photos);
+});
+
+Map<String, List<ResultImage>> groupAlbumImages(
+  AlbumsData albums,
+  List<ResultImage> photos,
+) => albums.bucketByAlbum(photos, (r) => r.id)
+  ..[savedId] = [
+    for (final r in photos)
+      if (r.saved) r,
+  ];
+
 /// 相册卡的封面:长按设过、而且还在这本里的那张;否则是最新一张。
 ResultImage? albumCoverOf(
   AlbumsData albums,
@@ -42,6 +58,7 @@ ResultImage? albumCoverOf(
   List<ResultImage> items,
 ) {
   final pinned = albums.cover(id)?.sourceImageId;
+  if (pinned == null) return items.firstOrNull;
   return items.where((r) => r.id == pinned).firstOrNull ?? items.firstOrNull;
 }
 
@@ -63,7 +80,9 @@ class GalleryViewNotifier extends Notifier<GalleryState> {
   GalleryState build() {
     final gallery = ref.watch(galleryProvider);
     final albums = ref.watch(albumsProvider);
-    final browse = ref.watch(uiPrefsProvider.select((p) => p.galleryBrowseAlbum));
+    final browse = ref.watch(
+      uiPrefsProvider.select((p) => p.galleryBrowseAlbum),
+    );
     final scope = _scopeOf(albums, browse);
     if (!identical(_lastResults, gallery.results) ||
         _lastScope != scope ||
@@ -134,6 +153,7 @@ class AlbumsNotifier extends Notifier<AlbumsData> {
     }
     if (name == allPhotosName ||
         name == favoritesName ||
+        name == savedName ||
         name == trashName ||
         state.albums.any((a) => a.id != except && a.name == name)) {
       throw StateError(l10nNow.albumNameExists);

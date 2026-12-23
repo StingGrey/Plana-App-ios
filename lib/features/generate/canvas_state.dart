@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/store/app_stores.dart';
+import '../../core/store/gen_settings.dart' show promptSectionsEnabledProvider;
 import '../editor/editor_state.dart';
 import 'canvas_models.dart';
 import 'generate_state.dart';
@@ -19,10 +20,22 @@ class CanvasWorkspaceNotifier extends Notifier<CanvasWorkspace> {
   @override
   CanvasWorkspace build() {
     final store = ref.watch(appStoresProvider).workspace;
-    return store.initialCanvases ??
+    final initial =
+        store.initialCanvases ??
         CanvasWorkspace.single(
           CanvasPrompts.of(store.initial ?? GenerateState.initial()),
         );
+    // 与当前画布的启动恢复保持一致,防止切换画布又带回隐藏分区。
+    if (!initial.canvases.any((c) => c.prompts.sections.isNotEmpty) ||
+        ref.read(promptSectionsEnabledProvider)) {
+      return initial;
+    }
+    return initial.copyWith(
+      canvases: [
+        for (final c in initial.canvases)
+          c.copyWith(prompts: c.prompts.flattenSections()),
+      ],
+    );
   }
 
   /// 落盘:整份创作状态(全局设置 + 当前画布的词)连同全部画布一起排队。
@@ -58,13 +71,13 @@ class CanvasWorkspaceNotifier extends Notifier<CanvasWorkspace> {
     if (canvas == null) return;
     if (id == state.activeId) {
       final current = CanvasPrompts.of(ref.read(generateProvider));
-      final next = change(current);
+      final next = _normalizePrompts(change(current));
       if (!identical(next, current)) {
         ref.read(generateProvider.notifier).applyCanvas(next);
       }
       return;
     }
-    final next = change(canvas.prompts);
+    final next = _normalizePrompts(change(canvas.prompts));
     if (identical(next, canvas.prompts)) return;
     state = state.copyWith(
       canvases: [
@@ -100,6 +113,44 @@ class CanvasWorkspaceNotifier extends Notifier<CanvasWorkspace> {
     ref.read(generateProvider.notifier).restoreGlobals(before);
     updatePrompts(canvasId, (_) => CanvasPrompts.of(before));
   }
+
+  /// 任意画布(含当前画布)是否存在分区。
+  bool get hasAnySections =>
+      ref.read(generateProvider).sections.isNotEmpty ||
+      state.canvases.any((c) => c.prompts.sections.isNotEmpty);
+
+  /// 将全部画布的分区合并为主提示词并清空分区列表(关闭分区功能时调用)。
+  void flattenAllSections() {
+    _prepareSwitch();
+    final activeId = state.activeId;
+    var inactiveChanged = false;
+    final nextCanvases = <CanvasDraft>[];
+    for (final c in state.canvases) {
+      if (c.id != activeId && c.prompts.sections.isNotEmpty) {
+        inactiveChanged = true;
+        nextCanvases.add(c.copyWith(prompts: c.prompts.flattenSections()));
+      } else {
+        nextCanvases.add(c);
+      }
+    }
+    if (inactiveChanged) {
+      state = state.copyWith(canvases: nextCanvases);
+    }
+    final current = CanvasPrompts.of(ref.read(generateProvider));
+    if (current.sections.isNotEmpty) {
+      ref
+          .read(generateProvider.notifier)
+          .applyCanvas(current.flattenSections());
+    } else if (inactiveChanged) {
+      _save();
+    }
+  }
+
+  /// 关闭分区功能时,从历史 / 撤销恢复进来的分区内容自动合并为主提示词。
+  CanvasPrompts _normalizePrompts(CanvasPrompts p) =>
+      p.sections.isNotEmpty && !ref.read(promptSectionsEnabledProvider)
+      ? p.flattenSections()
+      : p;
 
   /// 在每张画布挂着和收起来的 LoRA 上做 [change](见 [CanvasPrompts.changeLoras]),
   /// 返回有没有改到。LoRA 下载要几分钟,装好时发起的那张可能已经不是当前画布。
@@ -185,16 +236,17 @@ class CanvasWorkspaceNotifier extends Notifier<CanvasWorkspace> {
   /// 用 [prompts] 新建一张画布并切过去,名字是 [from] 那张的「· 副本」。
   String createFrom(CanvasPrompts prompts, {required String from}) {
     _prepareSwitch();
+    final normalized = _normalizePrompts(prompts);
     final id = 'canvas${state.nextId}';
     state = state.copyWith(
       canvases: [
         ...state.canvases,
-        CanvasDraft(id: id, name: _copyName(from), prompts: prompts),
+        CanvasDraft(id: id, name: _copyName(from), prompts: normalized),
       ],
       activeId: id,
       nextId: state.nextId + 1,
     );
-    ref.read(generateProvider.notifier).applyCanvas(prompts);
+    ref.read(generateProvider.notifier).applyCanvas(normalized);
     _save();
     return id;
   }
@@ -276,11 +328,14 @@ class CanvasWorkspaceNotifier extends Notifier<CanvasWorkspace> {
   /// 撤销删除:放回原位(不越过默认画布);删的是当前画布就顺手切回去。
   void restore(CanvasDraft canvas, int index, {bool activate = false}) {
     if (state.find(canvas.id) != null) return;
+    final restored = canvas.copyWith(
+      prompts: _normalizePrompts(canvas.prompts),
+    );
     final canvases = [...state.canvases];
-    canvases.insert(index.clamp(1, canvases.length), canvas);
+    canvases.insert(index.clamp(1, canvases.length), restored);
     state = state.copyWith(canvases: canvases);
     if (activate) {
-      select(canvas.id);
+      select(restored.id);
     } else {
       _save();
     }

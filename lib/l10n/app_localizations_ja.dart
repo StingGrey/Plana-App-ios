@@ -599,6 +599,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get clearPositivePrompt => '清空正向提示词';
 
   @override
+  String get clearNegativePrompt => '除外したい要素をクリア';
+
+  @override
   String get clearPromptAndSections => '清空提示词和分区';
 
   @override
@@ -647,6 +650,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get clearedPositivePrompt => '已清空正向提示词';
+
+  @override
+  String get clearedNegativePrompt => '除外したい要素をクリアしました';
 
   @override
   String get clearedPromptAndSections => '已清空提示词和分区';
@@ -1116,6 +1122,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get importNewSection => '新建分区';
 
   @override
+  String get importAppendEnd => '末尾に追加';
+
+  @override
   String get importAppend => '额外添加';
 
   @override
@@ -1219,6 +1228,19 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get genSettings => '生成设置';
+
+  @override
+  String get promptSections => 'プロンプトのセクション分け';
+
+  @override
+  String get disablePromptSectionsQ => 'セクション分けをオフにしますか？';
+
+  @override
+  String get disablePromptSectionsBody =>
+      '各キャンバスのセクションを順番にメインプロンプトにまとめます。無効なセクションのタグは無効のまま残ります。';
+
+  @override
+  String get turnOff => 'オフにする';
 
   @override
   String unsupportedParams(String params) {
@@ -1685,6 +1707,15 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get favorites => '收藏';
+
+  @override
+  String get backToGallery => 'ギャラリーに戻る';
+
+  @override
+  String get savedAlbumName => '保存済み';
+
+  @override
+  String get savedAlbumEmpty => '端末に保存した画像はまだありません';
 
   @override
   String get vibeNoEncodingForModel => '该 Vibe 无当前模型的编码,无法使用';

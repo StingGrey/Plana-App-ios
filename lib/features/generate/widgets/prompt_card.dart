@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ui/app_modals.dart';
 import '../../../core/store/ui_prefs.dart';
+import '../../../core/store/gen_settings.dart'
+    show promptSectionsEnabledProvider;
 import '../../../core/theme/app_skin.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../fixed_tags/fixed_tags.dart';
@@ -75,19 +77,41 @@ class _PromptCardState extends ConsumerState<PromptCard> {
 
   @override
   Widget build(BuildContext context) {
-    final (prompt, negativePrompt, rawSections, model, nsfw) = ref.watch(
+    final (
+      prompt,
+      negativePrompt,
+      rawSections,
+      model,
+      nsfw,
+      hasDraft,
+      hasNegativeDraft,
+    ) = ref.watch(
       generateProvider.select(
-        (s) => (s.prompt, s.negativePrompt, s.sections, s.params.model, s.nsfw),
+        (s) => (
+          s.prompt,
+          s.negativePrompt,
+          s.sections,
+          s.params.model,
+          s.nsfw,
+          s.promptRaw.isNotEmpty,
+          s.negativePromptRaw.isNotEmpty,
+        ),
       ),
     );
     final notifier = ref.read(generateProvider.notifier);
     final scheme = context.scheme;
-    final sections = withMainRow(rawSections, prompt);
-    // 切了画布就退出多选:勾的是那张画布的格子
+    final sectionsEnabled = ref.watch(promptSectionsEnabledProvider);
+    final sections = sectionsEnabled
+        ? withMainRow(rawSections, prompt)
+        : const <PromptSection>[];
+    // 切了画布或关闭分区就退出多选:勾的是那张画布的格子
     ref.listen(
       canvasWorkspaceProvider.select((w) => w.activeId),
       (_, _) => _exitSelect(),
     );
+    ref.listen(promptSectionsEnabledProvider, (_, on) {
+      if (!on) _exitSelect();
+    });
     final selecting = _selecting && sections.isNotEmpty;
     // web totalTokenCount 口径:主串 + 启用分区 + 启用角色串 + 激活预设(都实际
     // 参与生成)。角色串取 countedCharactersProvider —— 模块不可见(anima 等)
@@ -139,6 +163,10 @@ class _PromptCardState extends ConsumerState<PromptCard> {
         ),
       ),
     );
+    // 全部标签都停用时定稿为空,草稿仍在,清空仍需先处理正向。
+    final hasPositive =
+        hasDraft || prompt.trim().isNotEmpty || sections.isNotEmpty;
+    final hasNegative = hasNegativeDraft || negativePrompt.trim().isNotEmpty;
 
     // 提示词卡常开,圆角和展开态的折叠卡一致
     return Lifted(
@@ -160,15 +188,21 @@ class _PromptCardState extends ConsumerState<PromptCard> {
                       actionSize: actionSize,
                       actions: [
                         // 没东西可清就不给(同角色卡:没有角色时不出清空)
-                        if (prompt.trim().isNotEmpty || sections.isNotEmpty)
+                        if (hasPositive || hasNegative)
                           RoundIconBtn(
                             Icons.delete_sweep_outlined,
                             size: actionSize,
-                            tooltip: sections.isEmpty
+                            tooltip: sections.isNotEmpty
+                                ? context.l10n.clearPromptAndSections
+                                : hasPositive
                                 ? context.l10n.clearPositivePrompt
-                                : context.l10n.clearPromptAndSections,
-                            color: scheme.onSurfaceVariant,
-                            onTap: () => _clearPositive(context, ref),
+                                : context.l10n.clearNegativePrompt,
+                            color: hasPositive
+                                ? scheme.onSurfaceVariant
+                                : scheme.error,
+                            onTap: () => hasPositive
+                                ? _clearPositive(context, ref)
+                                : _clearNegative(context, ref),
                           ),
                         // 与角色卡头「角色库」同一枚图标、同一个位置
                         if (btn.library)
@@ -227,7 +261,7 @@ class _PromptCardState extends ConsumerState<PromptCard> {
                               );
                             },
                           ),
-                        if (btn.section)
+                        if (sectionsEnabled && btn.section)
                           RoundIconBtn(
                             Icons.add,
                             size: actionSize,
@@ -586,12 +620,12 @@ class _PromptCardState extends ConsumerState<PromptCard> {
     Navigator.of(context).push(sharedAxisRoute(EditorPage(positive: positive)));
   }
 
-  /// 清空:主体的正向清空,分区整列清掉,主体的负面留着。撤销条挂几秒,
-  /// 期间切了画布也要还给清空的那张。
+  /// 两段式清空:有正向或分区时先清正向与分区(保留主体负面),
+  /// 再次点击(或仅有负面时)清空主体负面。两步各自可撤销,切画布后也还给原画布。
   void _clearPositive(BuildContext context, WidgetRef ref) {
     final s = ref.read(generateProvider);
     final old = (prompt: s.prompt, raw: s.promptRaw, sections: s.sections);
-    if (old.prompt.isEmpty && old.sections.isEmpty) return;
+    if (old.prompt.isEmpty && old.raw.isEmpty && old.sections.isEmpty) return;
     final canvases = ref.read(canvasWorkspaceProvider.notifier);
     final canvasId = ref.read(canvasWorkspaceProvider).activeId;
     ref.read(generateProvider.notifier).clearPositive();
@@ -617,6 +651,26 @@ class _PromptCardState extends ConsumerState<PromptCard> {
                     if (!x.isMain && !oldIds.contains(x.id)) x,
                 ]),
         ),
+      ),
+    );
+  }
+
+  void _clearNegative(BuildContext context, WidgetRef ref) {
+    final s = ref.read(generateProvider);
+    final old = (neg: s.negativePrompt, negRaw: s.negativePromptRaw);
+    if (old.neg.isEmpty && old.negRaw.isEmpty) return;
+    final canvases = ref.read(canvasWorkspaceProvider.notifier);
+    final canvasId = ref.read(canvasWorkspaceProvider).activeId;
+    ref.read(generateProvider.notifier).clearNegative();
+    hintSnack(
+      context,
+      context.l10n.clearedNegativePrompt,
+      icon: Icons.delete_sweep_outlined,
+      actionLabel: context.l10n.undo,
+      onAction: () => canvases.updatePrompts(
+        canvasId,
+        (p) =>
+            p.copyWith(negativePrompt: old.neg, negativePromptRaw: old.negRaw),
       ),
     );
   }
