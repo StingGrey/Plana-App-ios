@@ -146,14 +146,13 @@ chmod +x tool/prepare_ios.sh
 flutter build ios --release --no-codesign
 ```
 
-编译产物是 `build/ios/iphoneos/Runner.app`。在临时目录打包，避免混入旧文件：
+编译产物是 `build/ios/iphoneos/Runner.app`。使用和 CI 相同的脚本打包。
+脚本优先使用 7-Zip 的标准 Deflate 压缩，本机未安装时自动使用系统 `zip`。
+两条路径均在独立临时目录中生成 IPA，逐项核对文件内容、权限和符号链接后才替换旧包。
+此步骤只影响下载体积，不改变安装后的文件。
 
 ```bash
-plana_package_dir=$(mktemp -d)
-mkdir -p "$plana_package_dir/Payload"
-ditto build/ios/iphoneos/Runner.app "$plana_package_dir/Payload/Runner.app"
-ditto -c -k --keepParent "$plana_package_dir/Payload" build/ios/Plana-App-unsigned.ipa
-rm -rf "$plana_package_dir"
+python3 tool/ios/package_ipa.py
 unzip -tq build/ios/Plana-App-unsigned.ipa
 shasum -a 256 build/ios/Plana-App-unsigned.ipa > build/ios/Plana-App-unsigned.sha256
 ```

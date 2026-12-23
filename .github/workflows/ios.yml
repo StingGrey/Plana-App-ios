@@ -124,12 +124,12 @@ jobs:
       - name: 编译(无签名 Release)
         run: flutter build ios --release --no-codesign
 
+      - name: 检查 IPA 打包脚本
+        run: python3 -m unittest tool.ios.test_package_ipa
+
       - name: 打包未签名 IPA
         run: |
-          out="build/ios/${{ steps.ver.outputs.tag }}"
-          mkdir -p "$out/Payload"
-          ditto build/ios/iphoneos/Runner.app "$out/Payload/Runner.app"
-          (cd "$out" && ditto -c -k --keepParent Payload "../Plana-App-unsigned.ipa")
+          python3 tool/ios/package_ipa.py
           unzip -tq build/ios/Plana-App-unsigned.ipa
           (cd build/ios && shasum -a 256 Plana-App-unsigned.ipa > Plana-App-unsigned.sha256)
           du -h build/ios/Plana-App-unsigned.ipa
