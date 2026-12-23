@@ -345,7 +345,11 @@ class _AnnotatedFieldState extends State<AnnotatedField> {
     final scheme = context.scheme;
     final pal = context.editor;
     final scaler = MediaQuery.textScalerOf(context);
+    // TextField 会合并主题字体,叠层的 TextPainter 也要用同一套字形度量。
+    final textStyle = context.texts.bodyLarge!;
     final base = kEditorBaseStyle.copyWith(
+      fontFamily: textStyle.fontFamily,
+      fontFamilyFallback: textStyle.fontFamilyFallback,
       fontSize: widget.fontSize,
       height: widget.showTrans ? null : 1.5,
     );

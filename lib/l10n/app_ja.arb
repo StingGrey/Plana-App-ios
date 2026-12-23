@@ -4,6 +4,9 @@
   "language": "言語",
   "uiLanguage": "UI言語設定",
   "followSystem": "システム",
+  "interfaceFonts": "表示フォント",
+  "chineseFont": "中国語フォント",
+  "englishFont": "英語フォント",
 
   "cancel": "キャンセル",
   "undo": "元に戻す",

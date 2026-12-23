@@ -39,6 +39,14 @@ Compose Material 3 `MaterialShapes`). The original copyright headers are kept as
 
 ---
 
+## Bundled fonts
+
+The eight optional interface fonts are distributed under the SIL Open Font License 1.1.
+The [copyright notices and licenses](assets/fonts/licenses/) are included in the app and accessible from the About screen.
+
+- [荆南麦圆体](https://github.com/maoken-fonts/KNMaiyuan) · [游趣体](https://github.com/Des-Magmeta/ChildFunSans) · [站酷快乐体](https://github.com/google/fonts/tree/main/ofl/zcoolkuaile) · [黑糖话梅](https://github.com/lxgw/BlackSugarPlumCandy)
+- [OpenDyslexic](https://github.com/antijingoist/opendyslexic) · [Grandstander](https://github.com/google/fonts/tree/main/ofl/grandstander) · [Itim](https://github.com/google/fonts/tree/main/ofl/itim) · [DynaPuff](https://github.com/google/fonts/tree/main/ofl/dynapuff)
+
 ## Bundled data files
 
 `assets/` contains five pieces of data **not created by this project**, distributed with the APK:

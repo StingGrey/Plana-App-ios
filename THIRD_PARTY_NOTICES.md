@@ -38,6 +38,14 @@ graphics-shapes 与 Compose Material 3 `MaterialShapes` 的 Dart 移植),
 
 ---
 
+## 内置字体
+
+八款可选界面字体均按 SIL Open Font License 1.1 分发。
+各字体的[版权声明和许可原文](assets/fonts/licenses/)随应用打包，可在「关于」页查看。
+
+- [荆南麦圆体](https://github.com/maoken-fonts/KNMaiyuan) · [游趣体](https://github.com/Des-Magmeta/ChildFunSans) · [站酷快乐体](https://github.com/google/fonts/tree/main/ofl/zcoolkuaile) · [黑糖话梅](https://github.com/lxgw/BlackSugarPlumCandy)
+- [OpenDyslexic](https://github.com/antijingoist/opendyslexic) · [Grandstander](https://github.com/google/fonts/tree/main/ofl/grandstander) · [Itim](https://github.com/google/fonts/tree/main/ofl/itim) · [DynaPuff](https://github.com/google/fonts/tree/main/ofl/dynapuff)
+
 ## 功能移植说明
 
 本版本的本地图库、在线画廊、生成队列管理、固定词库与精准参考库在功能

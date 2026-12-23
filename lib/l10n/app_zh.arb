@@ -4,6 +4,9 @@
   "language": "语言",
   "uiLanguage": "界面语言",
   "followSystem": "跟随系统",
+  "interfaceFonts": "界面字体",
+  "chineseFont": "中文字体",
+  "englishFont": "英文字体",
 
   "cancel": "取消",
   "undo": "撤销",

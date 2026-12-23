@@ -4,6 +4,9 @@
   "language": "Language",
   "uiLanguage": "UI Language",
   "followSystem": "System",
+  "interfaceFonts": "Interface fonts",
+  "chineseFont": "Chinese font",
+  "englishFont": "English font",
 
   "cancel": "Cancel",
   "undo": "Undo",

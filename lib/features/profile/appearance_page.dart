@@ -3,12 +3,14 @@ import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/theme/app_fonts.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_settings.dart';
 import '../../core/ui/theme_swatches.dart';
 import '../../core/util/haptics.dart';
 import '../../core/util/harmony_compat.dart';
 import '../../l10n/l10n.dart';
+import 'widgets/font_picker.dart';
 import 'widgets/settings_ui.dart';
 import '../../core/ui/expressive/button_group.dart';
 
@@ -31,6 +33,28 @@ class AppearancePage extends ConsumerWidget {
                 value: ts.language,
                 onChanged: (v) =>
                     notifier.patch((x) => x.copyWith(language: v)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          SettingsLabel(context.l10n.interfaceFonts),
+          SettingsCard(
+            children: [
+              FontPicker(
+                title: context.l10n.chineseFont,
+                sample: '草莓布丁和热奶茶',
+                options: AppFont.chinese,
+                value: ts.fonts.chinese,
+                onChanged: (font) =>
+                    notifier.patch((x) => x.copyWith(chineseFont: font)),
+              ),
+              FontPicker(
+                title: context.l10n.englishFont,
+                sample: 'Berry pudding',
+                options: AppFont.english,
+                value: ts.fonts.english,
+                onChanged: (font) =>
+                    notifier.patch((x) => x.copyWith(englishFont: font)),
               ),
             ],
           ),
