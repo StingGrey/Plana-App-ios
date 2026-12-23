@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../store/app_stores.dart';
 import '../store/prefs_store.dart';
+import 'app_fonts.dart';
 import 'app_theme.dart';
 
 /// 主题色档位。
@@ -85,6 +86,7 @@ class ThemeSettings {
     this.compactCharCards = false,
     this.systemPicker,
     this.language = '',
+    this.fonts = systemFonts,
     this.variant = DynamicSchemeVariant.tonalSpot,
   });
 
@@ -113,6 +115,7 @@ class ThemeSettings {
 
   /// 界面语言:`zh` / `en` / `ja`;空串 = 跟随系统。
   final String language;
+  final AppFonts fonts;
 
   Locale? get locale => language.isEmpty ? null : Locale(language);
 
@@ -135,6 +138,8 @@ class ThemeSettings {
     bool? compactCharCards,
     bool? systemPicker,
     String? language,
+    AppFont? chineseFont,
+    AppFont? englishFont,
     DynamicSchemeVariant? variant,
   }) => ThemeSettings(
     mode: mode ?? this.mode,
@@ -144,6 +149,10 @@ class ThemeSettings {
     compactCharCards: compactCharCards ?? this.compactCharCards,
     systemPicker: systemPicker ?? this.systemPicker,
     language: language ?? this.language,
+    fonts: (
+      chinese: chineseFont ?? fonts.chinese,
+      english: englishFont ?? fonts.english,
+    ),
     variant: variant ?? this.variant,
   );
 
@@ -163,6 +172,10 @@ class ThemeSettings {
         v,
       _ => '',
     },
+    fonts: (
+      chinese: AppFont.fromFamily(j['chineseFont'], AppFont.chinese),
+      english: AppFont.fromFamily(j['englishFont'], AppFont.english),
+    ),
     variant: _variantOf(j['variant']),
   );
 
@@ -173,6 +186,8 @@ class ThemeSettings {
     'showAssistant': showAssistant,
     'compactCharCards': compactCharCards,
     'systemPicker': ?systemPicker,
+    'chineseFont': ?fonts.chinese.family,
+    'englishFont': ?fonts.english.family,
     if (language.isNotEmpty) 'language': language,
     if (variant != kSchemeVariants.first) 'variant': variant.name,
   };
@@ -187,6 +202,7 @@ class ThemeSettings {
       other.compactCharCards == compactCharCards &&
       other.systemPicker == systemPicker &&
       other.language == language &&
+      other.fonts == fonts &&
       other.variant == variant;
 
   @override
@@ -198,6 +214,7 @@ class ThemeSettings {
     compactCharCards,
     systemPicker,
     language,
+    fonts,
     variant,
   );
 }

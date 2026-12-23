@@ -39,6 +39,7 @@ double _textWidth(String s, TextStyle style, TextScaler scaler) {
     scaler.scale(fontSize),
     style.fontWeight,
     style.fontFamily,
+    style.fontFamilyFallback,
     style.letterSpacing,
     s,
   );
@@ -187,8 +188,14 @@ class RichTagController extends TextEditingController {
     return refs;
   }
 
-  static Object _layoutStyleKey(TextStyle s) =>
-      (s.fontSize, s.fontWeight, s.fontFamily, s.letterSpacing, s.height);
+  static Object _layoutStyleKey(TextStyle s) => (
+    s.fontSize,
+    s.fontWeight,
+    s.fontFamily,
+    s.fontFamilyFallback,
+    s.letterSpacing,
+    s.height,
+  );
 
   /// 按当前文本、字号与缩放因子复用译文宽度补偿表。
   Map<int, double> spacingFor(

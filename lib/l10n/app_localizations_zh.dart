@@ -19,6 +19,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get followSystem => '跟随系统';
 
   @override
+  String get interfaceFonts => '界面字体';
+
+  @override
+  String get chineseFont => '中文字体';
+
+  @override
+  String get englishFont => '英文字体';
+
+  @override
+  String get fontDownloading => '下载中';
+
+  @override
+  String get fontDownloadFailed => '字体下载或加载失败，请重试';
+
+  @override
   String get cancel => '取消';
 
   @override

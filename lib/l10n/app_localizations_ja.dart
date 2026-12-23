@@ -19,6 +19,21 @@ class AppLocalizationsJa extends AppLocalizations {
   String get followSystem => 'システム';
 
   @override
+  String get interfaceFonts => '表示フォント';
+
+  @override
+  String get chineseFont => '中国語フォント';
+
+  @override
+  String get englishFont => '英語フォント';
+
+  @override
+  String get fontDownloading => 'ダウンロード中';
+
+  @override
+  String get fontDownloadFailed => 'フォントを読み込めませんでした。もう一度お試しください。';
+
+  @override
   String get cancel => 'キャンセル';
 
   @override

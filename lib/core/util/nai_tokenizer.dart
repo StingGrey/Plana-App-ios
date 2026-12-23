@@ -2,7 +2,7 @@
 ///
 /// web 用 @huggingface/tokenizers@0.1.3(纯 JS 实现)+ t5_tokenizer.json
 /// 实时计数;这里移植其 encode 管线里"计数需要的全部语义",词表就是
-/// web 同一份 JSON(assets/t5_tokenizer.json,字节级同源):
+/// 从 web 的 assets/t5_tokenizer.json 提取的完整词表(见 tool/build_t5_vocab.dart):
 ///
 ///   Precompiled 归一化(删控制符 → 一批空白类/零宽字符归一成空格 →
 ///     NFKC,含"全角波浪线不参与 NFKC"的 quirk;JS 版不查 charsmap,照抄)
@@ -22,6 +22,8 @@
 library;
 
 import 'dart:convert';
+import 'dart:io' show gzip;
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart' show rootBundle;
@@ -265,10 +267,13 @@ class _Node {
   double backtrace = 0;
 }
 
-/// 词表 2.5MB,解析放 isolate;就绪前 UI 用 ÷2.2 估算顶一帧,就绪自动刷新。
+NaiT5Tokenizer _parseVocabulary(Uint8List bytes) =>
+    NaiT5Tokenizer.parse(utf8.decode(gzip.decode(bytes)));
+
+/// 词表解压和解析在同一个 isolate 内完成;就绪前 UI 用 ÷2.2 估算顶一帧,就绪自动刷新。
 final naiTokenizerProvider = FutureProvider<NaiT5Tokenizer>((ref) async {
-  final s = await rootBundle.loadString('assets/t5_tokenizer.json');
-  return compute(NaiT5Tokenizer.parse, s);
+  final data = await rootBundle.load('assets/t5_vocab.json.gz');
+  return compute(_parseVocabulary, Uint8List.sublistView(data));
 });
 
 /// 生成页/编辑器的 x/512 读数 —— web totalTokenCount 口径:主串、启用角色串、

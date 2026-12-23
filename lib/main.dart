@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart'
     show LicenseEntryWithLineBreaks, LicenseRegistry;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
@@ -14,7 +15,9 @@ import 'core/platform/drop_import.dart';
 import 'core/platform/platform_support.dart';
 import 'core/store/app_stores.dart';
 import 'core/store/gen_settings.dart';
+import 'core/theme/app_fonts.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/font_store.dart';
 import 'core/theme/theme_settings.dart';
 import 'core/ui/ime_shift_select.dart';
 import 'core/ui/input_focus_guard.dart';
@@ -63,12 +66,20 @@ Future<void> _boot() async {
   final creds = await CredentialStore.open(stores.prefs);
   await tagDbReady;
   final themeInit = loadThemeSettings(stores.prefs);
+  final fontStore = FontStore();
+  final fonts = await fontStore.restore(themeInit.fonts);
   runApp(
     ProviderScope(
       overrides: [
         appStoresProvider.overrideWithValue(stores),
         secureStorageProvider.overrideWithValue(creds),
-        themeInitProvider.overrideWithValue(themeInit),
+        fontStoreProvider.overrideWithValue(fontStore),
+        themeInitProvider.overrideWithValue(
+          themeInit.copyWith(
+            chineseFont: fonts.chinese,
+            englishFont: fonts.english,
+          ),
+        ),
         localTagDbProvider.overrideWithValue(tagDb),
       ],
       child: const PlanaApp(),
@@ -88,6 +99,13 @@ Future<void> _boot() async {
 
 void _registerBundledLicenses() {
   LicenseRegistry.addLicense(() async* {
+    for (final font in AppFont.values) {
+      final family = font.family;
+      if (family == null) continue;
+      yield LicenseEntryWithLineBreaks([
+        font.label!,
+      ], await rootBundle.loadString('assets/fonts/licenses/$family.txt'));
+    }
     yield const LicenseEntryWithLineBreaks(
       ['anime_censor_detection (censor_n.mlpackage)'],
       'MIT License\n\n'
@@ -105,7 +123,7 @@ void _registerBundledLicenses() {
       'Source: https://github.com/Miint-Sunny/nai5-prompting',
     );
     yield const LicenseEntryWithLineBreaks(
-      ['t5_tokenizer.json'],
+      ['t5_vocab.json.gz (t5_tokenizer.json)'],
       'Copyright Anlatan. Bundled solely for client-side NovelAI token counting.',
     );
   });
@@ -178,18 +196,18 @@ class _PlanaAppState extends ConsumerState<PlanaApp> {
   Object? _themeKey;
   (ThemeData, ThemeData)? _themes;
 
-  /// 两套主题按「种子 + 配色风格」缓存:切触感、版式这类偏好不必重算 ThemeData。
+  /// 两套主题按「种子 + 配色风格 + 字体」缓存:切触感、版式这类偏好不必重算 ThemeData。
   (ThemeData, ThemeData) _themesFor(Object key, ThemeSettings ts) {
     if (_themeKey == key && _themes != null) return _themes!;
     _themeKey = key;
     return _themes = (
       switch (ts.floatAccent) {
-        final a? => AppTheme.float(Brightness.light, a),
-        null => AppTheme.light(ts.seed.color, ts.variant),
+        final a? => AppTheme.float(Brightness.light, a, ts.fonts),
+        null => AppTheme.light(ts.seed.color, ts.variant, ts.fonts),
       },
       switch (ts.floatAccent) {
-        final a? => AppTheme.float(Brightness.dark, a),
-        null => AppTheme.dark(ts.seed.color, ts.variant),
+        final a? => AppTheme.float(Brightness.dark, a, ts.fonts),
+        null => AppTheme.dark(ts.seed.color, ts.variant, ts.fonts),
       },
     );
   }
@@ -205,7 +223,7 @@ class _PlanaAppState extends ConsumerState<PlanaApp> {
     );
     final (mode, language, themeKey) = ref.watch(
       themeSettingsProvider.select(
-        (s) => (s.mode, s.language, (s.seedKey, s.variant)),
+        (s) => (s.mode, s.language, (s.seedKey, s.variant, s.fonts)),
       ),
     );
     final (lightTheme, darkTheme) = _themesFor(

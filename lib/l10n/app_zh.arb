@@ -4,6 +4,11 @@
   "language": "语言",
   "uiLanguage": "界面语言",
   "followSystem": "跟随系统",
+  "interfaceFonts": "界面字体",
+  "chineseFont": "中文字体",
+  "englishFont": "英文字体",
+  "fontDownloading": "下载中",
+  "fontDownloadFailed": "字体下载或加载失败，请重试",
 
   "cancel": "取消",
   "undo": "撤销",

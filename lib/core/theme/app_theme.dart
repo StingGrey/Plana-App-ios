@@ -13,6 +13,7 @@ import 'package:material_color_utilities/material_color_utilities.dart'
 import '../ui/expressive/press_morph_border.dart';
 import '../ui/ios_page_transitions.dart';
 import '../ui/slide_back_transitions.dart';
+import 'app_fonts.dart';
 import 'app_skin.dart';
 import 'expressive.dart';
 import 'motion.dart';
@@ -90,12 +91,14 @@ abstract final class AppTheme {
   static ThemeData light([
     Color? seedColor,
     DynamicSchemeVariant variant = DynamicSchemeVariant.tonalSpot,
-  ]) => _build(Brightness.light, seedColor ?? seed, variant);
+    AppFonts fonts = systemFonts,
+  ]) => _build(Brightness.light, seedColor ?? seed, variant, fonts);
 
   static ThemeData dark([
     Color? seedColor,
     DynamicSchemeVariant variant = DynamicSchemeVariant.tonalSpot,
-  ]) => _build(Brightness.dark, seedColor ?? seed, variant);
+    AppFonts fonts = systemFonts,
+  ]) => _build(Brightness.dark, seedColor ?? seed, variant, fonts);
 
   /// 浮卡:固定配色,不走种子取色,[accent] 只换主色。
   /// 浅色:页面浅灰,卡片 / 弹层白(Low);卡内凹槽 / 按钮(Container / High /
@@ -105,10 +108,11 @@ abstract final class AppTheme {
   static ThemeData float(
     Brightness brightness, [
     FloatAccent accent = kFloatBlue,
+    AppFonts fonts = systemFonts,
   ]) {
     final dark = brightness == Brightness.dark;
     final scheme = _floatScheme(accent, dark);
-    final base = _theme(scheme);
+    final base = _theme(scheme, fonts);
     Color navColor(Set<WidgetState> s) => s.contains(WidgetState.selected)
         ? scheme.primary
         : scheme.onSurfaceVariant;
@@ -324,6 +328,7 @@ abstract final class AppTheme {
     Brightness brightness,
     Color seedColor,
     DynamicSchemeVariant variant,
+    AppFonts fonts,
   ) => _theme(
     _widenSurfaces(
       ColorScheme.fromSeed(
@@ -335,12 +340,19 @@ abstract final class AppTheme {
       brightness,
       variant,
     ),
+    fonts,
   );
 
-  static ThemeData _theme(ColorScheme scheme) {
+  static ThemeData _theme(ColorScheme scheme, AppFonts fonts) {
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
+      // 中文字库也有拉丁字形。先走所选英文或平台默认西文,再查中文字库。
+      fontFamily: fonts.english.family,
+      fontFamilyFallback: switch (fonts.chinese.family) {
+        final family? => [family],
+        null => null,
+      },
       // 中日文也用西文那套字形几何(默认会换成 ideographic 基线),换语言不动版式
       typography: Typography.material2021(
         platform: defaultTargetPlatform,

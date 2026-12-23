@@ -118,6 +118,36 @@ abstract class AppLocalizations {
   /// **'跟随系统'**
   String get followSystem;
 
+  /// No description provided for @interfaceFonts.
+  ///
+  /// In zh, this message translates to:
+  /// **'界面字体'**
+  String get interfaceFonts;
+
+  /// No description provided for @chineseFont.
+  ///
+  /// In zh, this message translates to:
+  /// **'中文字体'**
+  String get chineseFont;
+
+  /// No description provided for @englishFont.
+  ///
+  /// In zh, this message translates to:
+  /// **'英文字体'**
+  String get englishFont;
+
+  /// No description provided for @fontDownloading.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载中'**
+  String get fontDownloading;
+
+  /// No description provided for @fontDownloadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'字体下载或加载失败，请重试'**
+  String get fontDownloadFailed;
+
   /// No description provided for @cancel.
   ///
   /// In zh, this message translates to:
