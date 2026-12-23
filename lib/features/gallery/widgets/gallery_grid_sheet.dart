@@ -486,10 +486,13 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
   /// 正看着回收站。
   bool get _inTrash => !_albumHome && _activeAlbumId == trashId;
 
+  bool get _inSaved => !_albumHome && _activeAlbumId == savedId;
+
   void _openAlbum(String? id) {
-    // 回收站、收藏只在面板里看,胶片条不跟过去;挑图时胶片条不跟
+    // 回收站、收藏、已保存只在面板里看,挑图时也不切换胶片条。
     if (!_picking &&
         id != trashId &&
+        id != savedId &&
         id != favoritesId &&
         ref.read(galleryBrowseAlbumProvider) != id) {
       ref.read(albumsProvider.notifier).browse(id);
@@ -519,7 +522,7 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
             cover,
           ).timeout(const Duration(milliseconds: 300), onTimeout: () => null);
     if (!mounted) return;
-    final own = id != null && id != favoritesId && id != trashId;
+    final own = id != null && ref.read(albumsProvider).album(id) != null;
     final trashed = ref.read(galleryProvider).trash.isNotEmpty;
     final nav = Navigator.of(context);
     final box = nav.overlay?.context.findRenderObject() as RenderBox?;
@@ -707,6 +710,7 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
         _openKey != null ||
         _query.isNotEmpty ||
         _modelFilter != null ||
+        _dateFilter.active ||
         _open.isAnimating ||
         _held) {
       return;
@@ -838,6 +842,7 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
   _GridView _deriveView(
     GalleryState state,
     AlbumsData albumData,
+    Map<String, List<ResultImage>> byAlbum,
     Map<String, GallerySearchMeta> byId,
     Map<String, List<GroupTag>> tags,
     DateTime now,
@@ -846,7 +851,7 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
       state.results,
       state.trash,
       albumData,
-      byId,
+      if (_query.isNotEmpty || _modelFilter != null) byId,
       tags,
       _inTrash,
       _albumHome,
@@ -869,19 +874,21 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
 
     final inTrash = _inTrash;
     final results = state.results;
-    final trashed = [for (final t in state.trash) t.image];
+    final trashed = (inTrash || (_albumHome && !_picking))
+        ? [for (final t in state.trash) t.image]
+        : const <ResultImage>[];
     final albumResults = inTrash
         ? trashed
         : _albumHome || _activeAlbumId == null
         ? results
-        : results
-              .where((r) => albumData.contains(_activeAlbumId, r.id))
-              .toList();
-    // 筛选管线(先廉价的时间,再查表)
+        : byAlbum[_activeAlbumId] ?? const <ResultImage>[];
+    // 封面墙不需要筛选或按天切分整库。相册内未设置筛选条件时直接复用原列表。
     final terms = searchTerms(_query);
     final inDate = _dateFilter.matcher(now);
-    // 回收站不筛选(筛选条在那一页不显示)
-    final filtered = inTrash
+    final filtered =
+        _albumHome ||
+            inTrash ||
+            (terms.isEmpty && _modelFilter == null && !_dateFilter.active)
         ? albumResults
         : <ResultImage>[
             for (final r in albumResults)
@@ -890,36 +897,37 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
                   _passQuery(r, byId, terms))
                 r,
           ];
-    // 查表而不是逐个在列表里找:拖选贴边滚动时每帧都在重建
-    final visible = {for (final r in _picking ? results : filtered) r.id};
-    // 回收站按删除那天分段,段头报还剩几天
-    final deletedAt = {for (final t in state.trash) t.image.id: t.deletedAt};
-    final groups = !_albumHome && _groupBy.stacked
+    // 挑图时按整个图库核对跨相册勾选,普通相册首页只选整本。
+    final visible = _albumHome && !_picking
+        ? const <String>{}
+        : {for (final r in _picking ? results : filtered) r.id};
+    final deletedAt = inTrash
+        ? {for (final t in state.trash) t.image.id: t.deletedAt}
+        : const <String, int>{};
+    final groups = _albumHome
+        ? const <GalleryGroup>[]
+        : _groupBy.stacked
         ? groupByTags(filtered, tags)
         : inTrash
         ? groupByDay(filtered, now, at: (r) => deletedAt[r.id] ?? 0)
         : groupByDay(filtered, now);
-    // 相册墙只在相册首页用得上
     final albums = !_albumHome
         ? const <GalleryGroup>[]
         : <GalleryGroup>[
             (key: _allAlbumKey, label: allPhotosName, items: results),
+            (key: savedId, label: savedName, items: byAlbum[savedId]!),
             for (final id
                 in _sortOrder == null
                     ? albumData.order
-                    : albumData.reorder(_sortOrder!).order)
-              // 挑图不进回收站
+                    : albumData.previewOrder(_sortOrder!))
               if (!_picking || id != trashId)
-                if (id == trashId)
-                  (key: trashId, label: trashName, items: trashed)
-                else
-                  (
-                    key: id,
-                    label: albumData.name(id),
-                    items: results
-                        .where((r) => albumData.contains(id, r.id))
-                        .toList(),
-                  ),
+                (
+                  key: id,
+                  label: albumData.name(id),
+                  items: id == trashId
+                      ? trashed
+                      : byAlbum[id] ?? const <ResultImage>[],
+                ),
           ];
     final open = _albumHome || _openKey == null
         ? null
@@ -1158,10 +1166,10 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
                   _thumbMenu(r.id, from);
                 } else {
                   // 胶片条跟到面板停的这本:两边不一致时,点的这张可能
-                  // 不在胶片条里,画布上就显示不出来。在收藏里点的:胶片条
+                  // 不在胶片条里,画布上就显示不出来。在收藏或已保存里点的:胶片条
                   // 里有这张就不动,没有就回到全部相册。
                   final browsing = ref.read(galleryBrowseAlbumProvider);
-                  final scope = _activeAlbumId != favoritesId
+                  final scope = _activeAlbumId != favoritesId && !_inSaved
                       ? _activeAlbumId
                       : ref.read(albumsProvider).contains(browsing, r.id)
                       ? browsing
@@ -1233,18 +1241,15 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
               final cover = _albumHome && coverIcon == null
                   ? albumCoverOf(albumData, albumId, g.items)
                   : null;
-              // 「全部相册」「收藏」「回收站」是固定的:不能多选,也没有改名 / 删除
-              final fixed =
-                  _albumHome &&
-                  (albumId == null ||
-                      albumId == favoritesId ||
-                      albumId == trashId);
+              // 只有用户相册支持整本多选。「全部相册」和「已保存」始终排在最前。
+              final fixed = _albumHome && albumData.album(albumId) == null;
+              final pinned = albumId == null || albumId == savedId;
               final sorting = _albumHome && _sortOrder != null;
               final card = GalleryStackCard(
                 group: g,
                 cover: cover,
                 coverIcon: coverIcon,
-                // 相册多选勾的是整本;固定的两本不能选,不画勾选圈。
+                // 相册多选勾的是整本;固定相册不能选,不画勾选圈。
                 // 挑图时相册、堆都是点进去挑
                 selecting: _selecting && !_picking && !fixed,
                 picked: _albumHome
@@ -1259,6 +1264,7 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
                         !_selecting &&
                         !sorting &&
                         !_pinching &&
+                        albumId != savedId &&
                         (albumId != null || saveAlbum != null)
                     ? (from) => _albumLongPress(
                         albumId,
@@ -1292,9 +1298,8 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
                 key: ValueKey(g.key),
                 child: AnimatedOpacity(
                   duration: Motion.fast,
-                  // 排序时「全部相册」不动,压暗
-                  opacity: sorting && albumId == null ? .38 : 1,
-                  child: sorting && albumId != null
+                  opacity: sorting && pinned ? .38 : 1,
+                  child: sorting && !pinned
                       ? _AlbumSortCell(
                           id: g.key,
                           card: card,
@@ -2054,16 +2059,13 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
   /// 管线,`Pictures/<名字>/`),本内按生成时间从旧到新。
   Future<void> _saveAlbums() async {
     final data = ref.read(albumsProvider);
-    final results = ref.read(galleryProvider).results;
+    final byAlbum = ref.read(albumImagesProvider);
     final jobs = [
       for (final a in data.albums)
         if (_pickedAlbums.contains(a.id))
           (
             album: sanitizeAlbumName(a.name),
-            items: oldestFirstForSave([
-              for (final r in results)
-                if (data.contains(a.id, r.id)) r,
-            ]),
+            items: oldestFirstForSave(byAlbum[a.id] ?? const []),
           ),
     ];
     final albums = jobs.where((j) => j.items.isNotEmpty).length;
@@ -2102,7 +2104,7 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
     final data = ref.read(albumsProvider);
     final images = {
       for (final r in ref.read(galleryProvider).results)
-        if (_pickedAlbums.any((id) => data.contains(id, r.id))) r.id,
+        if (data.ofImage(r.id).any(_pickedAlbums.contains)) r.id,
     };
     if (images.isEmpty) {
       hintSnack(context, context.l10n.albumsNoImages, icon: Icons.info_outline);
@@ -2594,7 +2596,7 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
     if (_organizing || _picked.isEmpty) return;
     setState(() => _organizing = true);
     try {
-      final source = _albumHome ? null : _activeAlbumId;
+      final source = _albumHome || _inSaved ? null : _activeAlbumId;
       final pick = await showAlbumMovePicker(context, sourceAlbum: source);
       if (!mounted || pick == null) return;
       final change = await ref.read(albumsProvider.notifier).organize(
@@ -2630,13 +2632,16 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
     final state = ref.watch(galleryProvider);
     final albumData = ref.watch(albumsProvider);
     ref.watch(gallerySaveTargetProvider);
-    if (_activeAlbumId != trashId && !albumData.exists(_activeAlbumId)) {
+    if (!_inTrash && !_inSaved && !albumData.exists(_activeAlbumId)) {
       _activeAlbumId = null;
       _albumHome = true;
     }
     final inTrash = _inTrash;
     final results = state.results;
-    final search = ref.watch(gallerySearchProvider);
+    final byAlbum = ref.watch(albumImagesProvider);
+    final search = _albumHome || inTrash
+        ? const GallerySearchState()
+        : ref.watch(gallerySearchProvider);
     final now = DateTime.now();
 
     // 归属表只拉当前这个维度的 —— 另一个维度的 provider 不 watch 就不开算。
@@ -2656,6 +2661,7 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
     final d = _deriveView(
       state,
       albumData,
+      byAlbum,
       search.byId,
       tags.value ?? const {},
       now,
@@ -2688,18 +2694,9 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
 
     final scheme = context.scheme;
     final h = MediaQuery.of(context).size.height * 0.82;
-    final canAlbumAct =
-        _pickedAlbums.isNotEmpty &&
-        !_saving &&
-        !_sharing &&
-        !_zipping &&
-        !_organizing;
-    final canAct =
-        _picked.isNotEmpty &&
-        !_saving &&
-        !_sharing &&
-        !_zipping &&
-        !_organizing;
+    final busy = _saving || _sharing || _zipping || _organizing;
+    final canAlbumAct = _pickedAlbums.isNotEmpty && !busy;
+    final canAct = _picked.isNotEmpty && !busy;
 
     return PopScope(
       // 多选态下系统返回/侧滑先退多选,不关弹层 —— 勾了十几张再手滑退出,
@@ -2865,7 +2862,7 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
                                     // 回收站不算一本相册
                                     _albumHome
                                         ? context.l10n.nAlbums(
-                                            albums.length - 1,
+                                            albums.length - (_picking ? 0 : 1),
                                           )
                                         : open != null
                                         ? context.l10n.imagesN(
@@ -2874,7 +2871,7 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
                                         : filtering
                                         ? context.l10n.filteredOfTotal(
                                             filtered.length,
-                                            results.length,
+                                            albumResults.length,
                                           )
                                         : context.l10n.imagesN(
                                             albumResults.length,
@@ -3061,6 +3058,8 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
                                           ? context.l10n.noMatchingWorks
                                           : inTrash
                                           ? context.l10n.trashEmpty
+                                          : _inSaved
+                                          ? context.l10n.savedAlbumEmpty
                                           : _activeAlbumId == null
                                           ? context.l10n.galleryEmpty
                                           : context.l10n.albumNoImages,
@@ -3134,13 +3133,13 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
                                             state.selectedId,
                                           ),
                                         ],
-                                      // 面板贴着屏幕底:不在多选时最后一行要让开手势条
-                                      // (多选时操作栏自己有 SafeArea)
+                                      // 相册内页的返回按钮和多选栏自带 SafeArea。
                                       SliverToBoxAdapter(
                                         child: SizedBox(
                                           height:
                                               10 +
-                                              (_selecting
+                                              (_selecting ||
+                                                      (!_albumHome && !_picking)
                                                   ? 0
                                                   : MediaQuery.paddingOf(
                                                       context,
@@ -3162,6 +3161,26 @@ class _GalleryGridSheetState extends ConsumerState<_GalleryGridSheet>
                 curve: Motion.emphasized,
                 child: _picking
                     ? _pickBar()
+                    : !_selecting && !_albumHome
+                    ? SafeArea(
+                        top: false,
+                        minimum: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          heightFactor: 1,
+                          child: FilledButton.icon(
+                            key: const ValueKey('back-to-gallery-btn'),
+                            onPressed: busy
+                                ? null
+                                : () => Navigator.of(context).pop(),
+                            icon: const Icon(
+                              Icons.photo_library_outlined,
+                              size: 18,
+                            ),
+                            label: Text(context.l10n.backToGallery),
+                          ),
+                        ),
+                      )
                     : !_selecting
                     ? const SizedBox(width: double.infinity)
                     : SafeArea(

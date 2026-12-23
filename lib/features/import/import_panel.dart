@@ -12,6 +12,7 @@ import '../../core/auth/auth_mode.dart';
 import '../../core/auth/bot_session_store.dart';
 import '../../core/net/backend_client.dart';
 import '../../core/net/remote_image.dart';
+import '../../core/store/gen_settings.dart' show promptSectionsEnabledProvider;
 import '../../core/theme/app_skin.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/util/image_ops.dart';
@@ -157,7 +158,7 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
   /// 预设卡的详情(会被删掉的那段文本 + 说明),每次打开面板都收起。
   bool _presetExpanded = false;
 
-  bool _promptAppend = false; // false=完全覆盖,true=新建分区
+  bool _promptAppend = false; // 追加时优先新建分区,关闭分区则接到末尾
 
   // 正向按分区逐行列出(图里存的分区拼出来对得上时;否则只有一行主体)
   List<PromptSection>? _layout;
@@ -265,6 +266,7 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
   void _resetSelections() {
     // 正向按分区逐行勾选:丢掉旧图的分区布局,勾选态由 [_initSelections] 重建
     _layout = null;
+    _layoutCheck = null;
     _secOff.clear();
     _useNegative = false;
     _charChecked.clear();
@@ -440,7 +442,7 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
               : null,
         ),
     ],
-    useCoords: m.characters.isNotEmpty,
+    useCoords: m.useCoords ?? m.characters.isNotEmpty,
   );
 
   ({
@@ -870,13 +872,13 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
   }
 
   /// 正向要不要导:分区模式看勾了几格。
-  bool get _positiveOn => _posOn.isNotEmpty;
-
-  /// 正向那几行里勾着的(行序)。
-  List<int> get _posOn => [
-    for (var i = 0; i < _posRows.length; i++)
-      if (!_secOff.contains(i)) i,
-  ];
+  bool get _positiveOn {
+    final count = _posRows.length;
+    for (var i = 0; i < count; i++) {
+      if (!_secOff.contains(i)) return true;
+    }
+    return false;
+  }
 
   /// 正向那几行:图里存的分区(主体没词就不列),对不上 / 没存就一行主体放整串。
   List<PromptSection> get _posRows {
@@ -894,22 +896,51 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
     ];
   }
 
-  /// 即将导入的正 / 负向(剥过预设,同导入落地)。
-  ({String positive, String negative}) _importTexts(ImageMetadata m) {
-    final hit = _presetMatch;
-    return (
-      positive: hit?.positive ?? _preparedPositive(m),
-      negative: hit?.negative ?? _prep(m.negativePrompt),
-    );
-  }
+  bool get _sectionsEnabled => ref.read(promptSectionsEnabledProvider);
 
-  /// 图里存的分区,拼出来和要导入的正向对得上才用,否则按整串导入。
+  // 每次校验都要重新拼接并解析全部标签。勾选、展开行时复用校验结果,
+  // 图片、权重转换或命中的预设改变时重新计算。
+  ({
+    List<PromptSection> rows,
+    ImageMetadata meta,
+    bool convert,
+    String? stripped,
+    bool matches,
+  })?
+  _layoutCheck;
+
+  /// 图里存的分区,拼出来和要导入的正向对得上才用,否则按整串导入;关闭分区时不拆格。
   List<PromptSection>? get _secRows {
     final rows = _layout, m = _meta;
-    if (rows == null || m == null || !_inNai || m.prompt.isEmpty) return null;
-    return sectionLayoutMatches(rows, _importTexts(m).positive, positive: true)
-        ? rows
-        : null;
+    if (rows == null ||
+        m == null ||
+        !_inNai ||
+        m.prompt.isEmpty ||
+        !_sectionsEnabled) {
+      return null;
+    }
+    final stripped = _presetMatch?.positive;
+    final cached = _layoutCheck;
+    if (cached != null &&
+        identical(cached.rows, rows) &&
+        identical(cached.meta, m) &&
+        cached.convert == _convertPrompt &&
+        cached.stripped == stripped) {
+      return cached.matches ? rows : null;
+    }
+    final matches = sectionLayoutMatches(
+      rows,
+      stripped ?? _preparedPositive(m),
+      positive: true,
+    );
+    _layoutCheck = (
+      rows: rows,
+      meta: m,
+      convert: _convertPrompt,
+      stripped: stripped,
+      matches: matches,
+    );
+    return matches ? rows : null;
   }
 
   bool get _hasAnySelection {
@@ -1039,8 +1070,9 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
       final rows = _posRows;
       notifier.importSections(
         [
-          for (final i in _posOn)
-            negOk ? rows[i] : rows[i].copyWith(negative: ''),
+          for (var i = 0; i < rows.length; i++)
+            if (!_secOff.contains(i))
+              negOk ? rows[i] : rows[i].copyWith(negative: ''),
         ],
         mainNegative: !negOk
             ? neg
@@ -1049,10 +1081,14 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
       );
     }
     // 完全覆盖:导了正向则分区整列清掉(这串本身就是一张图的全部);
-    // 新建分区:正负向成一格接在最后
+    // 新建分区(启用分区时)/ 追加到末尾(关闭分区时)
     else if (pos != null || neg != null) {
       if (_promptAppend) {
-        notifier.addPromptSection(positive: pos ?? '', negative: neg ?? '');
+        if (_sectionsEnabled) {
+          notifier.addPromptSection(positive: pos ?? '', negative: neg ?? '');
+        } else {
+          notifier.appendPrompts(positive: pos, negative: neg);
+        }
       } else {
         notifier.replacePrompts(positive: pos, negative: neg);
       }
@@ -1347,13 +1383,20 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
     );
     final before = _before();
     final notifier = ref.read(generateProvider.notifier);
+    final sectionsEnabled = _sectionsEnabled;
     if (_promptAppend) {
-      notifier.addPromptSection(positive: tags);
+      if (sectionsEnabled) {
+        notifier.addPromptSection(positive: tags);
+      } else {
+        notifier.appendPrompts(positive: tags);
+      }
     } else {
       notifier.replacePrompts(positive: tags);
     }
     _finish(
-      _promptAppend ? '已导入反推结果到新分区' : '已导入反推结果到正向提示词',
+      !_promptAppend
+          ? '已导入反推结果到正向提示词'
+          : (sectionsEnabled ? '已导入反推结果到新分区' : '已追加反推结果到正向提示词'),
       Icons.download_done,
       before,
     );
@@ -1438,12 +1481,20 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
   }
 
   /// 主提示词的导入方式,正负向共用一个(放在正向卡里,图里没正向时放负向卡)。
-  Widget _promptModeSeg(ColorScheme scheme) => _overrideSeg(
-    scheme,
-    _promptAppend,
-    (v) => setState(() => _promptAppend = v),
-    options: [context.l10n.importReplace, context.l10n.importNewSection],
-  );
+  Widget _promptModeSeg(ColorScheme scheme) {
+    final sectionsEnabled = ref.watch(promptSectionsEnabledProvider);
+    return _overrideSeg(
+      scheme,
+      _promptAppend,
+      (v) => setState(() => _promptAppend = v),
+      options: [
+        context.l10n.importReplace,
+        sectionsEnabled
+            ? context.l10n.importNewSection
+            : context.l10n.importAppendEnd,
+      ],
+    );
+  }
 
   // ---- 无元数据:顶部信息 + 提示,四个「用作」按钮居中(不再吊在底部留大空档) ----
   Widget _noMetaBody(ColorScheme scheme) {
@@ -1495,6 +1546,7 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
   // ---- 主体 ----
   Widget _mainBody(ColorScheme scheme) {
     final m = _meta!;
+    final sectionsEnabled = ref.watch(promptSectionsEnabledProvider);
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
       children: [
@@ -1519,9 +1571,22 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
           ),
         ),
         const SizedBox(height: 11),
-        // 正向:同角色区,图里存了分区就逐格列出,没有就一行主体
+        // 正向:启用分区时同角色区(图里存了分区逐格列出);关闭分区时单行卡
         if (m.prompt.isNotEmpty) ...[
-          _sectionsSection(scheme, _posRows),
+          if (sectionsEnabled)
+            _sectionsSection(scheme, _posRows)
+          else
+            _fixedRow(
+              scheme,
+              icon: Icons.notes,
+              title: context.l10n.positivePrompt,
+              preview: m.prompt,
+              checked: _positiveOn,
+              onTap: () => setState(() {
+                _secOff.contains(0) ? _secOff.remove(0) : _secOff.add(0);
+              }),
+              footer: _promptModeSeg(scheme),
+            ),
           const SizedBox(height: 9),
         ],
         // 负向
@@ -2338,7 +2403,7 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
   // ---- 正向 section ----
   Widget _sectionsSection(ColorScheme scheme, List<PromptSection> rows) {
     final total = rows.length;
-    final on = _posOn.length;
+    final on = total - _secOff.where((i) => i < total).length;
     final allOn = on == total;
     return _section(
       scheme,

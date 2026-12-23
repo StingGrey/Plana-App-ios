@@ -12,6 +12,7 @@ import 'prefs_store.dart';
 /// [streamGen]:直连流式生成(逐步预览),默认开;关了改走一次性端点。
 /// [notifyPrimed]:首启的通知说明页是否已过(过了就不再挡在进主界面之前)。
 /// [keepWebp]:成图保持 NAI 的无损 WebP(默认 false = 存 PNG)。
+/// [promptSections]:是否启用主提示词分区功能,默认开。
 class GenSettings {
   const GenSettings({
     this.retryOn429 = true,
@@ -22,6 +23,7 @@ class GenSettings {
     this.straightAlpha = true,
     this.streamGen = true,
     this.keepWebp = false,
+    this.promptSections = true,
   });
 
   final bool retryOn429;
@@ -50,6 +52,9 @@ class GenSettings {
   /// (见 bot_stream)。像素、alpha 隐写和参数两种格式一样;保存 / 分享时按「保存格式」出。
   final bool keepWebp;
 
+  /// 主提示词分区功能的总开关;关闭后所有入口均直接读写单一主提示词。
+  final bool promptSections;
+
   GenSettings copyWith({
     bool? retryOn429,
     int? retryDelaySecs,
@@ -59,6 +64,7 @@ class GenSettings {
     bool? straightAlpha,
     bool? streamGen,
     bool? keepWebp,
+    bool? promptSections,
   }) => GenSettings(
     retryOn429: retryOn429 ?? this.retryOn429,
     retryDelaySecs: retryDelaySecs ?? this.retryDelaySecs,
@@ -68,6 +74,7 @@ class GenSettings {
     straightAlpha: straightAlpha ?? this.straightAlpha,
     streamGen: streamGen ?? this.streamGen,
     keepWebp: keepWebp ?? this.keepWebp,
+    promptSections: promptSections ?? this.promptSections,
   );
 
   static int _intIn(Object? v, int fallback, int min, int max) {
@@ -86,6 +93,9 @@ class GenSettings {
         : true,
     streamGen: j['streamGen'] is bool ? j['streamGen'] as bool : true,
     keepWebp: j['keepWebp'] == true,
+    promptSections: j['promptSections'] is bool
+        ? j['promptSections'] as bool
+        : true,
   );
 
   Map<String, dynamic> toJson() => {
@@ -97,6 +107,7 @@ class GenSettings {
     'straightAlpha': straightAlpha,
     'streamGen': streamGen,
     'keepWebp': keepWebp,
+    'promptSections': promptSections,
   };
 
   @override
@@ -109,7 +120,8 @@ class GenSettings {
       other.notifyPrimed == notifyPrimed &&
       other.straightAlpha == straightAlpha &&
       other.streamGen == streamGen &&
-      other.keepWebp == keepWebp;
+      other.keepWebp == keepWebp &&
+      other.promptSections == promptSections;
 
   @override
   int get hashCode => Object.hash(
@@ -121,6 +133,7 @@ class GenSettings {
     straightAlpha,
     streamGen,
     keepWebp,
+    promptSections,
   );
 }
 
@@ -144,6 +157,13 @@ final genSettingsProvider =
     AsyncNotifierProvider<GenSettingsNotifier, GenSettings>(
       GenSettingsNotifier.new,
     );
+
+/// 主提示词分区功能是否启用(缺省为开)。
+final promptSectionsEnabledProvider = Provider<bool>(
+  (ref) => ref.watch(
+    genSettingsProvider.select((a) => a.value?.promptSections ?? true),
+  ),
+);
 
 class GenSettingsNotifier extends AsyncNotifier<GenSettings> {
   @override

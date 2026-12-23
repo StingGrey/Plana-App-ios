@@ -21,9 +21,10 @@ void albumError(BuildContext context, Object error) => hintSnack(
   icon: Icons.error_outline,
 );
 
-/// 收藏、回收站的固定封面图标;其余相册取图做封面,返回 null。
+/// 固定相册的封面图标;其余相册取图做封面,返回 null。
 IconData? albumCoverIcon(String? id) => switch (id) {
   favoritesId => Icons.favorite_border,
+  savedId => Icons.download_done,
   trashId => Icons.delete_outline,
   _ => null,
 };
@@ -149,12 +150,12 @@ class _AlbumChoiceSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final albums = ref.watch(albumsProvider);
-    final photos = ref.watch(galleryProvider).results;
+    final photos = ref.watch(galleryProvider.select((g) => g.results));
     final cols = ref.watch(uiPrefsProvider).galleryColumns;
     final scheme = context.scheme;
     final checked = this.checked;
     final hasGroups = albums.groups.isNotEmpty;
-    final byAlbum = albums.bucketByAlbum(photos, (r) => r.id);
+    final byAlbum = ref.watch(albumImagesProvider);
 
     Widget cardFor(String? id) {
       final items = id == null

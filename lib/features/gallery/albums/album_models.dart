@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show listEquals, setEquals;
+
 import '../../../l10n/l10n.dart';
 
 String get allPhotosName => l10nNow.allAlbumsName;
@@ -7,6 +8,10 @@ String get allPhotosName => l10nNow.allAlbumsName;
 /// 列表中,不能改名、删除,也不能设为保存相册;封面是固定的图标。
 const favoritesId = 'favorites';
 String get favoritesName => l10nNow.favorites;
+
+/// 按图片的 saved 标记动态筛选,不写入相册归属或排序。@ 不会与用户相册 id 重名。
+const savedId = '@saved';
+String get savedName => l10nNow.savedAlbumName;
 
 /// 相册墙末尾的「回收站」:不是相册,只在图库面板里当一本来浏览,
 /// 图来自 `GalleryState.trash`。
@@ -146,7 +151,7 @@ class AlbumsData {
   final List<AlbumGroup> groups;
   final Map<String, AlbumGroup> _groupsById;
 
-  /// 相册墙上「全部相册」之后的顺序:收藏、回收站和每本用户相册各一次。
+  /// 相册墙上「全部相册」「已保存」之后的顺序:收藏、回收站和每本用户相册各一次。
   final List<String> order;
   final Map<String, Set<String>> memberships;
   final AlbumCover? allPhotosCover;
@@ -186,8 +191,12 @@ class AlbumsData {
   ];
   bool exists(String? id) =>
       id == null || id == favoritesId || _albumsById.containsKey(id);
-  String name(String? id) =>
-      id == favoritesId ? favoritesName : album(id)?.name ?? allPhotosName;
+  String name(String? id) => switch (id) {
+    favoritesId => favoritesName,
+    savedId => savedName,
+    trashId => trashName,
+    _ => album(id)?.name ?? allPhotosName,
+  };
   bool contains(String? albumId, String imageId) =>
       albumId == null ||
       (exists(albumId) && (memberships[imageId]?.contains(albumId) ?? false));
@@ -316,10 +325,13 @@ class AlbumsData {
     return copyWith(groups: next);
   }
 
+  /// 拖动时只算展示顺序,避免每挪一格都复制整份图片归属表。
+  List<String> previewOrder(List<String> order) => _sequence(albums, order);
+
   /// 相册墙改按 [order] 排;顺序没变返回自身。
   AlbumsData reorder(List<String> order) {
-    final next = copyWith(order: order);
-    return listEquals(next.order, this.order) ? this : next;
+    final next = previewOrder(order);
+    return listEquals(next, this.order) ? this : copyWith(order: next);
   }
 
   /// 收藏 / 取消收藏。

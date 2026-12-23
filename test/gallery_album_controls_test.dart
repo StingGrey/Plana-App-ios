@@ -852,12 +852,12 @@ void main() {
       of: find.text(album),
       matching: find.byType(GalleryStackCard),
     );
-    // 「收藏」紧跟在「全部相册」后面,空的时候也在。
+    // 「已保存」和「收藏」没有图片时也显示。
     expect(
       tester
           .widgetList<GalleryStackCard>(find.byType(GalleryStackCard))
           .map((c) => c.group.label),
-      ['全部相册', '收藏', '旅行', '回收站'],
+      ['全部相册', '已保存', '收藏', '旅行', '回收站'],
     );
     expect(
       find.descendant(of: card('收藏'), matching: find.text('0 张')),
@@ -1028,7 +1028,89 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('「收藏」不出现在「保存到」里，多选时不能勾', (tester) async {
+  test('相册索引保留次序和多重归属，切换选中项复用，收藏和保存时更新', () async {
+    final sub = container.listen(albumImagesProvider, (_, _) {});
+    addTearDown(sub.close);
+    final albums = container.read(albumsProvider.notifier);
+    final gallery = container.read(galleryProvider.notifier);
+    await albums.organize({'gen0', 'gen2'}, {albumId});
+    final index = sub.read();
+    expect(index[albumId]!.map((r) => r.id), ['gen0', 'gen1', 'gen2']);
+    gallery.select('gen2');
+    expect(sub.read(), same(index));
+    await albums.setFavorite('gen1', true);
+    expect(sub.read()[favoritesId]!.single.id, 'gen1');
+    expect(sub.read()[albumId]!.length, 3);
+    gallery.markSaved(['gen1', 'gen0']);
+    expect(sub.read()[savedId]!.map((r) => r.id), ['gen0', 'gen1']);
+    expect(sub.read()[favoritesId]!.single.saved, isTrue);
+    gallery.deleteResults(['gen0']);
+    expect(sub.read()[savedId]!.single.id, 'gen1');
+    expect(sub.read()[albumId]!.map((r) => r.id), ['gen1', 'gen2']);
+  });
+
+  testWidgets('已保存随保存标记更新，返回图库记住位置，不切换保存相册', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final albums = container.read(albumsProvider.notifier);
+    albums.browse(albumId);
+    container
+        .read(uiPrefsProvider.notifier)
+        .patch((p) => p.copyWith(gallerySaveAlbum: albumId));
+    await tester.pumpWidget(
+      app(
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showGalleryGrid(context),
+            child: const Text('历史'),
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    await tap('历史');
+    expect(find.text('返回图库'), findsNothing);
+    final card = tester.widget<GalleryStackCard>(
+      find.ancestor(
+        of: find.text('已保存'),
+        matching: find.byType(GalleryStackCard),
+      ),
+    );
+    expect(card.onLongPress, isNull);
+    await tap('已保存');
+    expect(find.text('还没有保存到手机的照片'), findsOneWidget);
+    expect(container.read(galleryBrowseAlbumProvider), albumId);
+    container.read(galleryProvider.notifier).markSaved(['gen2']);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<ResultThumb>(find.byType(ResultThumb)).result.id,
+      'gen2',
+    );
+    await tap('多选');
+    expect(find.text('返回图库'), findsNothing);
+    await tap('完成');
+    await tap('返回图库');
+    expect(find.byType(BottomSheet), findsNothing);
+    await tap('历史');
+    expect(find.text('已保存'), findsOneWidget);
+    await tester.tap(find.byType(ResultThumb));
+    await tester.pumpAndSettle();
+    expect(container.read(galleryViewProvider).selectedId, 'gen2');
+    expect(container.read(galleryBrowseAlbumProvider), isNull);
+    expect(container.read(gallerySaveTargetProvider).albumId, albumId);
+    expect(() => albums.setSave(savedId), throwsStateError);
+    await tap('历史');
+    await tester.tap(find.byTooltip('回到相册'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('「收藏」和「已保存」不出现在「保存到」里，多选时不能勾', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -1054,6 +1136,7 @@ void main() {
     await tester.tap(find.text('保存目标'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('save-album-choice-all')), findsOneWidget);
+    expect(find.text('已保存'), findsNothing);
     expect(
       find.byKey(const ValueKey('save-album-choice-$favoritesId')),
       findsNothing,
@@ -1066,6 +1149,8 @@ void main() {
     await tester.tap(find.text('多选'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('收藏'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('已保存'));
     await tester.pumpAndSettle();
     expect(find.text('已选 0 个相册'), findsOneWidget);
     await tester.tap(find.text('全选'));

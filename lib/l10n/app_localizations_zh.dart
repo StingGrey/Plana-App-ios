@@ -599,6 +599,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get clearPositivePrompt => '清空正向提示词';
 
   @override
+  String get clearNegativePrompt => '清空负面提示词';
+
+  @override
   String get clearPromptAndSections => '清空提示词和分区';
 
   @override
@@ -647,6 +650,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get clearedPositivePrompt => '已清空正向提示词';
+
+  @override
+  String get clearedNegativePrompt => '已清空负面提示词';
 
   @override
   String get clearedPromptAndSections => '已清空提示词和分区';
@@ -1115,6 +1121,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get importNewSection => '新建分区';
 
   @override
+  String get importAppendEnd => '追加到末尾';
+
+  @override
   String get importAppend => '额外添加';
 
   @override
@@ -1218,6 +1227,18 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get genSettings => '生成设置';
+
+  @override
+  String get promptSections => '分区提示词';
+
+  @override
+  String get disablePromptSectionsQ => '关闭分区提示词?';
+
+  @override
+  String get disablePromptSectionsBody => '已有分区的画布将按顺序合并为主提示词,停用分区的标签保留为禁用状态。';
+
+  @override
+  String get turnOff => '关闭';
 
   @override
   String unsupportedParams(String params) {
@@ -1684,6 +1705,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get favorites => '收藏';
+
+  @override
+  String get backToGallery => '返回图库';
+
+  @override
+  String get savedAlbumName => '已保存';
+
+  @override
+  String get savedAlbumEmpty => '还没有保存到手机的照片';
 
   @override
   String get vibeNoEncodingForModel => '该 Vibe 无当前模型的编码,无法使用';
