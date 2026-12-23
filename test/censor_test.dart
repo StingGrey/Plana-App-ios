@@ -1,8 +1,9 @@
-// 打码:遮罩格 → 马赛克/纯色的纯像素逻辑。
+// 打码:遮罩格 → 马赛克/纯色/横条的纯像素逻辑。
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:plana_app/features/inpaint/censor_detect.dart';
 import 'package:plana_app/features/inpaint/censor_ops.dart';
 import 'package:plana_app/features/inpaint/inpaint_ops.dart';
 
@@ -169,6 +170,170 @@ void main() {
         expect(censorColorLabel(c), name);
       }
       expect(censorColorLabel(0xFF123456), '#123456');
+    });
+  });
+
+  group('横条', () {
+    test('粗细独立于间隔,预览和 PNG 按相同的像素行覆盖', () async {
+      const w = 640, h = 83;
+      final grid = gridWith(w, h, [for (var y = 1; y <= 10; y++) (1, y)]);
+      final src = makePng(w, h);
+      final ref = decode(src);
+      for (final (thickness, gap) in [(1, null), (4, 9), (12, 9), (32, 1)]) {
+        final rects = censorStripeRects(grid, thickness: thickness, gap: gap);
+        final out = decode(
+          await censorPng(
+            src,
+            grid.encode(),
+            style: CensorStyle.stripes,
+            block: 2,
+            stripeThickness: thickness,
+            stripeGap: gap,
+          ),
+        );
+        // 长边 640 px 的默认间隔是 3 px,手调粗细后仍然保留。
+        for (var y = 0; y < h; y++) {
+          final covered =
+              y >= 8 && (y - 8) % (thickness + (gap ?? 3)) < thickness;
+          expect(rects.any((r) => r.top <= y && y < r.bottom), covered);
+          expect(
+            px(out, 10, y),
+            covered ? (0, 0, 0) : px(ref, 10, y),
+            reason: '粗细 $thickness px, 间隔 $gap, 第 $y 行',
+          );
+        }
+      }
+    });
+
+    test('间隔按原图像素调节,条宽不变,跨格和独立小框都从第一条开始画', () async {
+      const w = 640, h = 96;
+      final grid = gridWith(w, h, [
+        for (var y = 1; y < 11; y++) (1, y),
+        (2, 4), // 右侧补涂继承左侧的横条位置
+        (5, 3), // 同行另一个小框
+      ]);
+      final src = makePng(w, h);
+      final ref = decode(src);
+      for (final gap in [1, 7, 32]) {
+        final out = decode(
+          await censorPng(
+            src,
+            grid.encode(),
+            style: CensorStyle.stripes,
+            block: 1,
+            stripeGap: gap,
+          ),
+        );
+        for (var y = 8; y < 88; y++) {
+          final covered = (y - 8) % (5 + gap) < 5;
+          for (final x in [8, if (y >= 32 && y < 40) 16]) {
+            expect(
+              px(out, x, y),
+              covered ? (0, 0, 0) : px(ref, x, y),
+              reason: '间隔 $gap px, ($x,$y)',
+            );
+          }
+        }
+        expect(px(out, 40, 24), (0, 0, 0));
+        expect(px(out, 40, 29), px(ref, 40, 29));
+      }
+    });
+
+    test('自动框和补涂按原图对齐,条间、擦除处和遮罩外保留原像素', () async {
+      const w = 640, h = 37;
+      final grid = MaskGrid(w, h);
+      paintBoxes(
+        grid,
+        const [
+          CensorBox(
+            x0: 8,
+            y0: 8,
+            x1: 40,
+            y1: 37,
+            cls: CensorClass.nippleF,
+            score: 1,
+          ),
+        ],
+        expandRatio: const {CensorClass.nippleF: 0},
+      );
+      grid.paintDot(20, 20, 8, erase: true);
+      grid.paintDot(638, 36, 8);
+      final mask = grid.encode();
+      final preview = censorStripeRects(grid);
+      expect(grid.encode(), mask, reason: '切换样式不改变遮罩');
+      final src = makePng(w, h);
+      final out = decode(
+        await censorPng(
+          src,
+          mask,
+          style: CensorStyle.stripes,
+          block: 3,
+          color: 0x40FFFFFF,
+        ),
+      );
+      final ref = decode(src);
+      // 长边 640px,每 8px 里 5px 横条、3px 原图。底边只有 5px。
+      for (var y = 0; y < h; y++) {
+        for (final x in [7, 8, 15, 16, 23, 24, 39, 40, 631, 632, 639]) {
+          final erased = x >= 16 && x < 24 && y >= 16 && y < 24;
+          final inBox = x >= 8 && x < 40 && y >= 8 && !erased;
+          final painted = x >= 632 && y >= 32;
+          final covered = (inBox || painted) && y % 8 < 5;
+          expect(
+            px(out, x, y),
+            covered ? (255, 255, 255) : px(ref, x, y),
+            reason: '导出 ($x,$y)',
+          );
+          expect(
+            preview.any(
+              (r) => r.left <= x && x < r.right && r.top <= y && y < r.bottom,
+            ),
+            covered,
+            reason: '预览 ($x,$y)',
+          );
+        }
+      }
+    });
+
+    test('跨格的横条保持连续,压到透明像素上也不透底,间隙保留透明度', () {
+      const w = 1280, h = 24;
+      final im = img.Image(width: w, height: h, numChannels: 4);
+      im.clear(img.ColorRgba8(12, 34, 56, 78));
+      final out = decode(
+        censorPngSync((
+          png: img.encodePng(im),
+          mask: gridWith(w, h, [(0, 0), (0, 1), (0, 2)]).encode(),
+          style: CensorStyle.stripes,
+          block: 4,
+          color: 0x00444444,
+        )),
+      );
+      for (var y = 0; y < h; y++) {
+        final p = out.getPixel(0, y);
+        expect((
+          p.r,
+          p.g,
+          p.b,
+          p.a,
+        ), y >= 10 && y < 16 ? (12, 34, 56, 78) : (68, 68, 68, 255));
+      }
+    });
+
+    test('小图单格也有多条,索引图保留间隙里的调色板颜色', () {
+      final im = img.Image(width: 8, height: 8, withPalette: true);
+      im.palette!.setRgb(0, 11, 22, 33);
+      final out = decode(
+        censorPngSync((
+          png: img.encodePng(im),
+          mask: gridWith(8, 8, [(0, 0)]).encode(),
+          style: CensorStyle.stripes,
+          block: 1,
+          color: kCensorColorDefault,
+        )),
+      );
+      expect(px(out, 0, 0), (0, 0, 0));
+      expect(px(out, 0, 3), (11, 22, 33));
+      expect(px(out, 0, 4), (0, 0, 0));
     });
   });
 

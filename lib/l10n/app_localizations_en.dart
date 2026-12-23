@@ -1552,6 +1552,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get censorSolid => 'Solid';
 
   @override
+  String get censorStripes => 'Stripes';
+
+  @override
+  String get censorStripeThickness => 'Thickness';
+
+  @override
+  String get censorStripeGap => 'Stripe gap';
+
+  @override
   String get colorBlack => 'Black';
 
   @override

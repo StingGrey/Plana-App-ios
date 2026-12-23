@@ -18,7 +18,8 @@ import '../generate/generate_state.dart';
 import '../generate/models.dart';
 import '../generate/res_rules.dart' show kFreePixelThreshold;
 import '../generate/nai_request.dart' show inpaintStrengthSupported;
-import '../generate/widgets/common.dart' show LockedParam, hintSnack;
+import '../generate/widgets/common.dart'
+    show LockedParam, ParamSlider, hintSnack;
 import '../gallery/albums/album_state.dart' show gallerySaveTargetProvider;
 import '../gallery/gallery_state.dart';
 import '../gallery/models.dart' show ResultBadge;
@@ -164,7 +165,8 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
   // 给默认值 —— 写死像素的话同一档在 512 和 2048 的图上强度差四倍。
   CensorStyle _censorStyle = CensorStyle.mosaic;
   int _censorBlock = 4;
-  int _censorColor = kCensorColorDefault; // 纯色档的填充色
+  int _censorColor = kCensorColorDefault; // 纯色和横条共用
+  int? _stripeThickness, _stripeGap; // 未手调时随图片尺寸缩放
   Set<CensorClass> _censorParts = {...CensorClass.values}; // 自动识别涂哪些部位
 
   /// 整图马赛克降采样底片:按块尺寸(block*8 px)缩成块级纹理,绘制时
@@ -208,7 +210,7 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
 
   int _rev = 0; // 遮罩版本号(驱动重绘与 rects 缓存)
   List<ui.Rect>? _rectsCache;
-  int _rectsRev = -1;
+  (int, bool, int?, int?)? _rectsKey;
   ui.Path? _outlineCache;
   int _outlineRev = -1;
 
@@ -247,10 +249,11 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
     _brush = p.brush;
     _strength = p.strength;
     _assist = p.assist;
-    _censorStyle = p.censorStyle == 'solid'
-        ? CensorStyle.solid
-        : CensorStyle.mosaic;
+    _censorStyle =
+        CensorStyle.values.asNameMap()[p.censorStyle] ?? CensorStyle.mosaic;
     _censorColor = p.censorColor;
+    _stripeThickness = p.stripeThickness;
+    _stripeGap = p.stripeGap;
     _censorParts = {
       for (final c in CensorClass.values)
         if (p.censorParts.contains(c.name)) c,
@@ -273,8 +276,10 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
             _Mode.expand => 'expand',
             _Mode.censor => 'censor',
           },
-          censorStyle: _censorStyle == CensorStyle.solid ? 'solid' : 'mosaic',
+          censorStyle: _censorStyle.name,
           censorColor: _censorColor,
+          stripeThickness: _stripeThickness,
+          stripeGap: _stripeGap,
           censorParts: {for (final c in _censorParts) c.name},
         ),
       );
@@ -385,9 +390,19 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
   Offset? get _cursorPoint => _lastPaint ?? (_assist ? _pendingStroke : null);
 
   List<ui.Rect> get _maskRects {
-    if (_rectsRev != _rev || _rectsCache == null) {
-      _rectsCache = _grid?.displayRects() ?? const [];
-      _rectsRev = _rev;
+    final grid = _grid;
+    if (grid == null) return const [];
+    final striped = _censorMode && _censorStyle == CensorStyle.stripes;
+    final key = (_rev, striped, _stripeThickness, _stripeGap);
+    if (_rectsKey != key) {
+      _rectsCache = striped
+          ? censorStripeRects(
+              grid,
+              thickness: _stripeThickness,
+              gap: _stripeGap,
+            )
+          : grid.displayRects();
+      _rectsKey = key;
     }
     return _rectsCache!;
   }
@@ -1211,7 +1226,7 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
     }
   }
 
-  /// 选纯色档的填充色。预设四档灰阶,见 [kCensorColors] 的取舍说明。
+  /// 选纯色和横条的填充色。预设四档灰阶,见 [kCensorColors] 的取舍说明。
   Future<void> _pickCensorColor() async {
     final scheme = context.scheme;
     final picked = await showAppSheet<int>(
@@ -1277,11 +1292,10 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
   void _toggleCensorStyle() {
     Haptics.selection();
     setState(() {
-      _censorStyle = _censorStyle == CensorStyle.mosaic
-          ? CensorStyle.solid
-          : CensorStyle.mosaic;
-      // 纯色没有块大小可调,滑杆开着就收起来
-      if (_censorStyle == CensorStyle.solid && _slider == _SliderTarget.block) {
+      const styles = CensorStyle.values;
+      _censorStyle = styles[(_censorStyle.index + 1) % styles.length];
+      // 离开马赛克时收起块大小滑杆。
+      if (_slider == _SliderTarget.block) {
         _slider = null;
       }
     });
@@ -1292,6 +1306,56 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
     setState(() {
       if (!_censorParts.remove(c)) _censorParts.add(c);
     });
+  }
+
+  Widget _buildStripeControls(MaskGrid grid) {
+    final defaults = defaultCensorStripes(grid);
+    Widget control({
+      required String label,
+      required int? overridePx,
+      required int defaultPx,
+      required ValueChanged<int?> onChanged,
+    }) {
+      final px = overridePx ?? defaultPx;
+      return Expanded(
+        child: ParamSlider(
+          label: label,
+          dense: true,
+          value: px.toDouble(),
+          valueText: '$px px',
+          min: kStripeMinPx.toDouble(),
+          max: kStripeMaxPx.toDouble(),
+          divisions: kStripeMaxPx - kStripeMinPx,
+          onChanged: (v) {
+            if (mounted && v.round() != px) onChanged(v.round());
+          },
+          trailing: IconButton(
+            tooltip: '$label · ${context.l10n.resetSettings}',
+            icon: const Icon(Icons.restore_rounded, size: 18),
+            visualDensity: VisualDensity.compact,
+            onPressed: overridePx == null ? null : () => onChanged(null),
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        control(
+          label: context.l10n.censorStripeThickness,
+          overridePx: _stripeThickness,
+          defaultPx: defaults.thickness,
+          onChanged: (px) => setState(() => _stripeThickness = px),
+        ),
+        const SizedBox(width: 20),
+        control(
+          label: context.l10n.censorStripeGap,
+          overridePx: _stripeGap,
+          defaultPx: defaults.gap,
+          onChanged: (px) => setState(() => _stripeGap = px),
+        ),
+      ],
+    );
   }
 
   /// 自动识别的部位开关。
@@ -1358,6 +1422,8 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
         style: _censorStyle,
         block: _censorBlock,
         color: _censorColor,
+        stripeThickness: _stripeThickness,
+        stripeGap: _stripeGap,
       );
       if (!mounted) return;
       // 沿用源图的 seed 与参数快照(找不到源就记 0、不带快照):打码不改变
@@ -1766,9 +1832,11 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
                   // (自动识别不在这排,它挂在 CTA 上,见 _buildCensorCta)
                   if (_censorMode)
                     _ToolBtn(
-                      icon: _censorStyle == CensorStyle.mosaic
-                          ? Icons.blur_on
-                          : Icons.square_rounded,
+                      icon: switch (_censorStyle) {
+                        CensorStyle.mosaic => Icons.blur_on,
+                        CensorStyle.solid => Icons.square_rounded,
+                        CensorStyle.stripes => Icons.view_headline_rounded,
+                      },
                       label: _censorStyle.label,
                       onTap: _toggleCensorStyle,
                     )
@@ -1794,8 +1862,10 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
                   ),
                 ],
               ),
-              // 紧贴在「自动识别」那颗 CTA 上方:它只管那一下
               if (_censorMode) ...[
+                if (_censorStyle == CensorStyle.stripes && grid != null)
+                  _buildStripeControls(grid),
+                // 紧贴在「自动识别」那颗 CTA 上方:它只管那一下
                 const SizedBox(height: 8),
                 _buildCensorParts(),
               ],
@@ -1814,7 +1884,7 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
                     ),
                   ),
                   const SizedBox(width: 8),
-                  // 打码:强度换成块大小(纯色模式与块无关,整条隐掉)
+                  // 打码:强度换成块大小或填充色
                   if (!_censorMode)
                     _strengthChip()
                   else if (_censorStyle == CensorStyle.mosaic)
@@ -1830,7 +1900,6 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
                       ),
                     )
                   else
-                    // 纯色没有块大小可调,那一格改放填充色
                     _ParamChip(
                       icon: Icons.palette_outlined,
                       swatch: Color(_censorColor),
@@ -2234,6 +2303,8 @@ class _CanvasPainter extends CustomPainter {
          state._censorPreview,
          state._censorPreviewBlockPx,
          state._censorColor,
+         state._stripeThickness,
+         state._stripeGap,
        ),
        super(repaint: state._canvasTick);
 
@@ -2277,9 +2348,10 @@ class _CanvasPainter extends CustomPainter {
         ? _s._censorPreview
         : null;
     final censorBlockPx = _s._censorPreviewBlockPx;
-    final censorSolid =
-        _s._censorMode && !showOriginal && _s._censorStyle == CensorStyle.solid;
-    final censorColor = Color(_s._censorColor);
+    final censorFill =
+        _s._censorMode &&
+        !showOriginal &&
+        _s._censorStyle != CensorStyle.mosaic;
 
     canvas.save();
     canvas.translate(offset.dx, offset.dy);
@@ -2344,9 +2416,11 @@ class _CanvasPainter extends CustomPainter {
           ..strokeWidth = 1.6 / scale,
       );
     } else if (rects.isNotEmpty) {
-      if (censorSolid) {
-        // 纯色打码:预览就是成品
-        final p = Paint()..color = censorColor;
+      if (censorFill) {
+        // 相邻格行可能拼成同一根横条,关闭抗锯齿以免缩放时接缝透出底图。
+        final p = Paint()
+          ..color = Color(_s._censorColor).withAlpha(255)
+          ..isAntiAlias = false;
         for (final r in rects) {
           canvas.drawRect(r, p);
         }
