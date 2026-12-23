@@ -171,8 +171,10 @@ shasum -a 256 build/ios/Plana-App-unsigned.ipa > build/ios/Plana-App-unsigned.sh
   HTTP/2 多路复用、跟随系统代理与描述文件证书。第三方中转仍走 dart:io 的短保活池，
   Bot 的 WebSocket 仍是 dart:io。
 - **自动打码**：检测模型是 Core ML 包（`assets/models/censor_n.mlpackage`，由
-  `tool/coreml/convert_censor.py` 从上游 YOLOv8n 权重转出），首次使用时在设备上编译并缓存，
-  推理可以排到神经网络引擎上；包里不再带 ONNX Runtime。
+  `tool/coreml/convert_censor.py` 从上游 YOLOv8n 权重转出）。仅首次点「自动识别」才从本仓库固定提交下载。
+  逐文件校验大小及 SHA-256 后保存在 Application Support 的 `censor_models/`，编译缓存位于
+  `Library/Caches/coreml/`。手动打码无需下载，推理在设备上完成。更换模型后同步更新
+  `lib/features/inpaint/censor_model_store.dart` 中的提交、长度和校验值。
 - **后台收尾、导出、iCloud 文件夹、拖放导入**：都是 `tool/ios/SceneDelegate.swift` 里的原生桥。
 
 ## Flutter 版本与 material_ui

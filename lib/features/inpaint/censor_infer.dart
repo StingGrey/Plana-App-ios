@@ -27,10 +27,10 @@ Future<void>? _loading;
 var _loaded = false;
 int _sessionRefs = 0;
 
-Future<void> _ensureSession() {
+Future<void> _ensureSession(String packagePath) {
   if (_loaded) return Future.value();
   return _loading ??= _channel
-      .invokeMethod<void>('load')
+      .invokeMethod<void>('load', packagePath)
       .then(
         (_) {
           _loaded = true;
@@ -43,15 +43,6 @@ Future<void> _ensureSession() {
       );
 }
 
-/// 提前把模型读进内存(进打码档时调,免得点「自动」才开始等)。
-Future<void> warmUpCensorSession() async {
-  try {
-    await _ensureSession();
-  } catch (_) {
-    // 预热失败不打扰用户,真点「自动」时再报
-  }
-}
-
 /// 声明持有自动打码会话（与 [releaseCensorSession] 成对使用，防面板实例替换误杀新会话）。
 void acquireCensorSession() {
   _sessionRefs++;
@@ -60,6 +51,12 @@ void acquireCensorSession() {
 /// 释放一次会话引用；引用计数归零时卸载 Core ML 模型。
 Future<void> releaseCensorSession() async {
   if (_sessionRefs > 0) _sessionRefs--;
+  if (_sessionRefs == 0 && _loading != null) {
+    // 用户可能在 Core ML 正在编译时离开。若已有新面板接手则保留会话。
+    try {
+      await _loading;
+    } catch (_) {}
+  }
   if (_sessionRefs == 0) {
     await disposeCensorSession();
   }
@@ -84,9 +81,10 @@ Future<void> disposeCensorSession() async {
 Future<List<CensorBox>> detectCensorBoxes(
   Uint8List rgba,
   int srcW,
-  int srcH,
-) async {
-  await _ensureSession();
+  int srcH, {
+  required String packagePath,
+}) async {
+  await _ensureSession(packagePath);
   final sw = Stopwatch()..start();
   var msPre = 0, msRun = 0;
   var t0 = 0;

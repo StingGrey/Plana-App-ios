@@ -1520,6 +1520,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get saveExpand => 'Save Expansion';
 
   @override
+  String censorFirstDetect(String size) {
+    return 'Detect · Download $size';
+  }
+
+  @override
+  String censorDownloadProgress(int percent) {
+    return 'Downloading detection model $percent%';
+  }
+
+  @override
+  String get censorDownloadFailed =>
+      'Could not download or verify the model. Check your connection and storage and try again. You can still mask manually.';
+
+  @override
+  String get deleteCensorModelBody =>
+      'Delete the auto-censor model and compiled cache? Detection will download the model again next time.';
+
+  @override
   String get autoDetect => 'Detect';
 
   @override

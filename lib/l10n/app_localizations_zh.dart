@@ -1420,6 +1420,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get saveExpand => '保存扩图';
 
   @override
+  String censorFirstDetect(String size) {
+    return '自动识别 · 需下载 $size';
+  }
+
+  @override
+  String censorDownloadProgress(int percent) {
+    return '正在下载打码模型 $percent%';
+  }
+
+  @override
+  String get censorDownloadFailed => '打码模型下载或校验失败，请检查网络与可用空间后重试。仍可手动涂抹。';
+
+  @override
+  String get deleteCensorModelBody => '删除本地打码模型和编译缓存？下次使用自动识别时需要重新下载。';
+
+  @override
   String get autoDetect => '自动识别';
 
   @override

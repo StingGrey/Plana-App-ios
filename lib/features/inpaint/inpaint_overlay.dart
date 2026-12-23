@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/ui/app_modals.dart';
 import '../../core/store/app_stores.dart';
+import '../../core/store/storage_stats.dart' show fmtBytes;
 import '../../core/theme/app_skin.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/ui/fade_rise.dart';
@@ -25,6 +26,7 @@ import '../gallery/models.dart' show ResultBadge;
 import '../shell/shell_state.dart';
 import 'censor_detect.dart';
 import 'censor_infer.dart';
+import 'censor_model_store.dart';
 import 'censor_ops.dart';
 import 'inpaint_ops.dart';
 import '../../core/util/haptics.dart';
@@ -173,6 +175,7 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
   int _censorPreviewBlock = -1;
   int _censorPreviewBlockPx = 32;
   Timer? _censorDebounce;
+  int? _downloadPercent;
   bool _detecting = false; // 自动识别进行中(按钮置灰,防连点)
   int _detectGen = 0; // 自动识别代际(切模式/清空遮罩自增,丢弃过时结果)
 
@@ -294,7 +297,6 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
     _censorBlock = defaultCensorBlock(img.width, img.height);
     setState(() => _mode = _Mode.censor);
     unawaited(_rebuildCensorPreview());
-    unawaited(warmUpCensorSession());
   }
 
   /// 先解码、图就位后才播入场动画:渐显第一帧画布即完整,避免
@@ -605,8 +607,6 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
       _maskAsOutline = false;
       _censorBlock = defaultCensorBlock(img.width, img.height);
       unawaited(_rebuildCensorPreview());
-      // 首次加载要解压 + 建会话 —— 进档就在后台读好,别等用户点了才开始
-      unawaited(warmUpCensorSession());
     }
     _detectGen++;
     setState(() {
@@ -1150,18 +1150,51 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
     // 按点下去这一刻的勾选算:识别途中再改勾选,不该改写这一趟的结果
     final parts = {..._censorParts};
     final gen = ++_detectGen;
-    setState(() => _detecting = true);
+    setState(() {
+      _detecting = true;
+      _downloadPercent = null;
+    });
+    bool current() => _censorMode && gen == _detectGen && grid.isEmpty;
     try {
+      // 用户明确点「自动识别」才下载。等模型就绪后再展开图片，避免弱网时长时间占用 RGBA。
+      final String packagePath;
+      try {
+        packagePath = await ref
+            .read(censorModelStoreProvider)
+            .ensure(
+              onBytes: (received) {
+                if (!mounted || !current()) return;
+                final percent = received * 100 ~/ censorModelBytes;
+                if (_downloadPercent != percent) {
+                  setState(() => _downloadPercent = percent);
+                }
+              },
+            );
+      } catch (_) {
+        if (mounted && current()) {
+          ref.invalidate(censorModelInstalledProvider);
+          hintSnack(
+            context,
+            context.l10n.censorDownloadFailed,
+            icon: Icons.error_outline,
+          );
+        }
+        return;
+      }
+      if (!mounted || !current()) return;
+      ref.invalidate(censorModelInstalledProvider);
+      setState(() => _downloadPercent = null);
       // 直接喂**已经原生解码好**的这张位图,别再让检测层去解一遍 PNG:
       // 那是纯 Dart 解码,一张 1216×832 就要几百毫秒。
       final bd = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
-      if (bd == null || !mounted || !_censorMode || gen != _detectGen) return;
+      if (bd == null || !mounted || !current()) return;
       final found = await detectCensorBoxes(
         bd.buffer.asUint8List(),
         img.width,
         img.height,
+        packagePath: packagePath,
       );
-      if (!mounted || !_censorMode || gen != _detectGen) return;
+      if (!mounted || !current()) return;
       if (found.isEmpty) {
         hintSnack(
           context,
@@ -1962,12 +1995,18 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
   /// 想重跑识别就清空遮罩,按钮自己会变回「自动识别」。
   Widget _buildCensorCta() {
     final empty = _grid?.isEmpty ?? true;
+    if (!empty) return _buildCtaArea(context.l10n.save);
+    final installed = ref.watch(censorModelInstalledProvider).value;
     return _buildCtaArea(
-      empty ? context.l10n.autoDetect : context.l10n.save,
-      icon: empty ? Icons.auto_fix_high : Icons.check_rounded,
-      onPressed: empty ? _autoDetect : _fire,
-      busy: empty ? _detecting : _firing,
-      busyLabel: empty ? context.l10n.detecting : context.l10n.savingEllipsis,
+      installed == false
+          ? context.l10n.censorFirstDetect(fmtBytes(censorModelBytes))
+          : context.l10n.autoDetect,
+      icon: Icons.auto_fix_high,
+      onPressed: _autoDetect,
+      busy: _detecting,
+      busyLabel: _downloadPercent == null
+          ? context.l10n.detecting
+          : context.l10n.censorDownloadProgress(_downloadPercent!),
     );
   }
 
