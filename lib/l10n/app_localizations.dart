@@ -2638,6 +2638,24 @@ abstract class AppLocalizations {
   /// **'纯色'**
   String get censorSolid;
 
+  /// No description provided for @censorStripes.
+  ///
+  /// In zh, this message translates to:
+  /// **'横条'**
+  String get censorStripes;
+
+  /// No description provided for @censorStripeThickness.
+  ///
+  /// In zh, this message translates to:
+  /// **'横条粗细'**
+  String get censorStripeThickness;
+
+  /// No description provided for @censorStripeGap.
+  ///
+  /// In zh, this message translates to:
+  /// **'横条间隔'**
+  String get censorStripeGap;
+
   /// No description provided for @colorBlack.
   ///
   /// In zh, this message translates to:

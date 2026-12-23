@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plana_app/features/inpaint/censor_detect.dart';
+import 'package:plana_app/features/inpaint/censor_ops.dart';
 import 'package:plana_app/features/inpaint/inpaint_ops.dart';
 
 /// 重绘蒙版按图记忆的编解码。
@@ -112,6 +113,52 @@ void _prefsTests() {
       expect(back.censorStyle, 'solid');
       expect(back.censorColor, 0xFFFFFFFF);
       expect(back.censorParts, {'penis', 'pussy'});
+    });
+
+    test('所有打码样式都能按名称恢复', () {
+      for (final style in CensorStyle.values) {
+        final prefs = InpaintPrefs(censorStyle: style.name);
+        expect(InpaintPrefs.fromJson(prefs.toJson()).censorStyle, style.name);
+      }
+    });
+
+    test('横条粗细和间隔独立保存,旧偏好只恢复间隔', () {
+      const p = InpaintPrefs(
+        censorStyle: 'stripes',
+        stripeThickness: 4,
+        stripeGap: 12,
+      );
+      final restored = InpaintPrefs.fromJson(p.toJson());
+      expect(restored.stripeThickness, 4);
+      expect(restored.stripeGap, 12);
+      final old = InpaintPrefs.fromJson({
+        'censorStyle': 'stripes',
+        'stripeGap': 9,
+      });
+      expect(old.stripeThickness, isNull);
+      expect(old.stripeGap, 9);
+      expect(old.toJson(), isNot(contains('stripeThickness')));
+      expect(
+        InpaintPrefs.fromJson(const InpaintPrefs(stripeThickness: 2).toJson())
+            .stripeGap,
+        isNull,
+      );
+    });
+
+    test('横条粗细和间隔的异常值不越界', () {
+      expect(
+        InpaintPrefs.fromJson({'stripeThickness': 'x'}).stripeThickness,
+        isNull,
+      );
+      expect(InpaintPrefs.fromJson({'stripeThickness': 0}).stripeThickness, 1);
+      expect(
+        InpaintPrefs.fromJson({'stripeThickness': 64}).stripeThickness,
+        32,
+      );
+      expect(InpaintPrefs.fromJson(const {}).stripeGap, isNull);
+      expect(InpaintPrefs.fromJson({'stripeGap': 'x'}).stripeGap, isNull);
+      expect(InpaintPrefs.fromJson({'stripeGap': -1}).stripeGap, 1);
+      expect(InpaintPrefs.fromJson({'stripeGap': 80}).stripeGap, 32);
     });
 
     test('旧版本存的 JSON(没有新字段)读回来是默认值', () {
