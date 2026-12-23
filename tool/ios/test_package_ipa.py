@@ -33,6 +33,7 @@ class PackageTest(unittest.TestCase):
         package(self.app, self.ipa)
         with ZipFile(self.ipa) as z:
             self.assertIsNone(z.testzip())
+            self.assertEqual(z.getinfo("Payload/").external_attr >> 16, 0o40755)
             self.assertEqual(set(z.namelist()), {
                 "Payload/", "Payload/Runner.app/", "Payload/Runner.app/Runner",
                 "Payload/Runner.app/empty/", "Payload/Runner.app/current",

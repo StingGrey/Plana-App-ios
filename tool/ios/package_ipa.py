@@ -27,10 +27,12 @@ def verify(app: Path, ipa: Path) -> None:
             if entry.compress_type not in (ZIP_STORED, ZIP_DEFLATED):
                 raise BadZipFile(f"不是标准 ZIP 存储或 Deflate 压缩: {name}")
             path = paths[name]
+            packed = entry.external_attr >> 16
             if path is None:
+                if packed != (stat.S_IFDIR | 0o755):
+                    raise BadZipFile("Payload 目录权限不符")
                 continue
             mode = path.lstat().st_mode
-            packed = entry.external_attr >> 16
             if stat.S_IFMT(mode) != stat.S_IFMT(packed):
                 raise BadZipFile(f"文件类型改变: {name}")
             if stat.S_ISLNK(mode):
@@ -51,6 +53,7 @@ def package(app: Path, output: Path) -> None:
     with TemporaryDirectory(dir=output.parent) as tmp:
         payload = Path(tmp) / "Payload"
         payload.mkdir()
+        payload.chmod(0o755)  # 外层目录权限不随打包机的 umask 改变
         shutil.copytree(app, payload / "Runner.app", symlinks=True, copy_function=shutil.copy)
         archive = Path(tmp) / "app.ipa"
         seven = shutil.which("7zz") or shutil.which("7z") or shutil.which("7za")
