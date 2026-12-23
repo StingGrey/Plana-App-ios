@@ -92,7 +92,7 @@ jobs:
     # 只认 test 的结果:默认的 success() 会连带看 changes,changes 挂了 build 就会被悄悄跳过。
     # test 被跳过(只改文档)时 build 跟着跳过。
     if: ${{ !cancelled() && needs.test.result == 'success' }}
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 60
     permissions:
       contents: read
