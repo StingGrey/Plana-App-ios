@@ -149,16 +149,7 @@ flutter:
     - assets/app_icon.png
     # NAI T5 词表，由 dart run tool/build_t5_vocab.dart 从原始 JSON 提取并压缩。
     - assets/t5_vocab.json.gz
-    # 自动打码的检测模型:deepghs/anime_censor_detection v1.0_n(YOLOv8n,MIT),
-    # 转成 Core ML 包(FP16 权重,6MB),由 iOS 原生侧在设备上编译后推理
-    # (tool/ios/SceneDelegate.swift 的 CensorModelBridge)。输入输出与原来的
-    # ONNX 同形,预处理与解码在 Dart(censor_infer.dart / censor_detect.dart)。
-    # 换模型重跑 tool/coreml/convert_censor.py。
-    #
-    # .mlpackage 是个目录,Flutter 资源只收列出来的那一层,三层都得写。
-    - assets/models/censor_n.mlpackage/
-    - assets/models/censor_n.mlpackage/Data/com.apple.CoreML/
-    - assets/models/censor_n.mlpackage/Data/com.apple.CoreML/weights/
+    # 自动打码模型不进包，首次自动识别时才下载（censor_model_store.dart）。
     - assets/fonts/licenses/
 
   # 只声明离线样字，完整字体由用户选中后下载。

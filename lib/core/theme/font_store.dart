@@ -2,12 +2,12 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show loadFontFromList;
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import '../net/verified_download.dart';
 import '../store/atomic_file.dart';
 import 'app_fonts.dart';
 
@@ -76,7 +76,7 @@ class FontStore {
     if (!await file.exists()) return false;
     if (await file.length() == font.bytes) {
       final bytes = await file.readAsBytes();
-      if (await compute(_digest, bytes) == font.digest) {
+      if (await matchesDigest(bytes, font.digest)) {
         await _register(font.family!, bytes);
         _loaded.add(font);
         return true;
@@ -86,36 +86,21 @@ class FontStore {
     return false;
   }
 
-  static String _digest(Uint8List bytes) => sha256.convert(bytes).toString();
-
   Future<void> _install(AppFont font, ValueChanged<double>? progress) async {
     final file = await _file(font);
     if (await _fromCache(font, file)) return;
     final client = _client();
-    const timeout = Duration(seconds: 30);
-    final bytes = Uint8List(font.bytes);
-    var offset = 0;
+    final Uint8List bytes;
     try {
-      final response = await client
-          .send(http.Request('GET', font.url))
-          .timeout(timeout);
-      if (response.statusCode != 200) {
-        throw HttpException('HTTP ${response.statusCode}', uri: font.url);
-      }
-      await for (final chunk in response.stream.timeout(timeout)) {
-        if (offset + chunk.length > bytes.length) {
-          throw const FormatException('Font exceeds expected size');
-        }
-        bytes.setRange(offset, offset + chunk.length, chunk);
-        offset += chunk.length;
-        progress?.call(offset / bytes.length);
-      }
+      bytes = await downloadVerifiedBytes(
+        client,
+        font.url,
+        size: font.bytes,
+        digest: font.digest,
+        onBytes: (n) => progress?.call(n / font.bytes),
+      );
     } finally {
       client.close();
-    }
-    if (offset != bytes.length ||
-        await compute(_digest, bytes) != font.digest) {
-      throw const FormatException('Font integrity check failed');
     }
     await writeBytesAtomic(file, bytes);
     await _register(font.family!, bytes);

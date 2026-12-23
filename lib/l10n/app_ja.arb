@@ -10,6 +10,11 @@
   "fontDownloading": "ダウンロード中",
   "fontDownloadFailed": "フォントを読み込めませんでした。もう一度お試しください。",
 
+  "censorFirstDetect": "自動検出 · {size} をダウンロード",
+  "censorDownloadProgress": "検出モデルをダウンロード中 {percent}%",
+  "censorDownloadFailed": "モデルのダウンロードまたは検証に失敗しました。接続と空き容量を確認してください。手動での塗りつぶしは引き続き使えます。",
+  "deleteCensorModelBody": "検出モデルとコンパイル済みキャッシュを削除しますか？次回の自動検出時に再ダウンロードします。",
+  "censorModel": "自動検出モデル",
   "cancel": "キャンセル",
   "undo": "元に戻す",
   "clear": "クリア",

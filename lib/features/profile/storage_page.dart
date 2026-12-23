@@ -15,9 +15,12 @@ import '../local_gallery/local_gallery_state.dart';
 import '../precise_ref/precise_ref_library.dart';
 import '../gallery/gallery_state.dart';
 import '../gallery/upscale_local.dart' show releaseLocalUpscaleModels;
-import '../gallery/upscale_model_store.dart' show upscaleModelsInstalledProvider;
+import '../gallery/upscale_model_store.dart'
+    show upscaleModelsInstalledProvider;
 import '../generate/vibe_cache.dart';
 import '../generate/widgets/common.dart' show confirmDialog, hintSnack;
+import '../inpaint/censor_infer.dart' show disposeCensorSession;
+import '../inpaint/censor_model_store.dart';
 import '../inspiration/codex/codex_providers.dart';
 import '../inspiration/tag_library.dart';
 import '../vibe_library/vibe_library.dart';
@@ -60,6 +63,7 @@ const _cleanable = <_CatSpec>[
   _CatSpec(_kCacheKeys, Icons.cached),
   _CatSpec(['vibeEnc'], Icons.bolt_outlined),
   _CatSpec(['models'], Icons.hd_outlined),
+  _CatSpec(['censorModel'], Icons.blur_on),
   // 只留云端时最近看过的原图:删了点开再从云端下载(R2 下载流量免费,但要等)
   _CatSpec(['cloudCache'], Icons.cloud_download_outlined),
   _CatSpec(['tagPrev'], Icons.lightbulb_outline),
@@ -277,6 +281,20 @@ class _StoragePageState extends ConsumerState<StoragePage> {
         await _run([
           key,
         ], () => ref.read(preciseRefProvider.notifier).clearAll());
+      case 'censorModel':
+        final ok = await confirmDialog(
+          context,
+          title: context.l10n.censorModel,
+          message: context.l10n.deleteCensorModelBody,
+          confirmLabel: context.l10n.delete,
+        );
+        if (!ok || !mounted) return;
+        final modelStore = ref.read(censorModelStoreProvider);
+        await _run([key], () async {
+          await disposeCensorSession();
+          await modelStore.clear();
+          if (mounted) ref.invalidate(censorModelInstalledProvider);
+        });
       case 'models':
         final ok = await confirmDialog(
           context,
@@ -584,6 +602,7 @@ String _catLabel(AppLocalizations l, _CatSpec spec) => switch (spec.id) {
   'temp' => l.catCache,
   'vibeEnc' => l.catVibeEnc,
   'models' => l.catModels,
+  'censorModel' => l.censorModel,
   'cloudCache' => l.catCloudCache,
   'tagPrev' => l.catTagPrev,
   'gallery' => l.catGallery,
@@ -596,6 +615,6 @@ String _catLabel(AppLocalizations l, _CatSpec spec) => switch (spec.id) {
 
 String _catAction(AppLocalizations l, _CatSpec spec) => switch (spec.id) {
   'temp' => l.actClean,
-  'models' => l.delete,
+  'models' || 'censorModel' => l.delete,
   _ => l.clear,
 };

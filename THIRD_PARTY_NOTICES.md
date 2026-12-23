@@ -93,7 +93,6 @@ SOFTWARE.
 | `danbooru_zh.tsv`(编进 `danbooru.tagidx`) | 中文联想用的同义叫法(「银发」→ white_hair),取自 [SAkizuki/DanbooruSearch](https://huggingface.co/spaces/SAkizuki/DanbooruSearch) 的 `origin_database/tags_enhanced.csv` 的 `cn_name` 列,由 `tool/import_zh_synonyms.dart` 导入 | 上游项目为 **GPL-3.0**,与本项目同许可,再分发合规 |
 | `zh_pinyin.tsv`(编进 `danbooru.tagidx`) | 拼音联想用的汉字常用读音,由 `tool/gen_zh_pinyin.py` 从 [pypinyin](https://github.com/mozillazg/python-pinyin) 的字音与词组数据统计生成 | **MIT** |
 | `t5_vocab.json.gz` | 从 NovelAI 的 `t5_tokenizer.json` 提取并压缩的完整词表和特殊标记 | 版权归 Anlatan;本项目仅为 token 计数而调用,不作他用 |
-| `models/censor_n.mlpackage` | 自动打码的检测模型,[deepghs/anime_censor_detection](https://huggingface.co/deepghs/anime_censor_detection) 的 `censor_detect_v1.0_n`。本项目只做了格式转换(PyTorch 权重 → Core ML,FP16,见 `tool/coreml/convert_censor.py`),**权重未经再训练** | **MIT**(权重仓库)。另见下方关于 YOLOv8 的说明 |
 | `prompts/nai5.json` 的 `comic_composition` / `mode_comic` 两段 | AI 助手预设的漫画部分,取自 [Miint-Sunny/nai5-prompting](https://github.com/Miint-Sunny/nai5-prompting) | 上游项目为 **GPL-3.0**,与本项目同许可,再分发合规 |
 
 法典图鉴(quicktagcloud)的数据**不随包分发**,运行时只读拉取,故不在此列。
@@ -115,17 +114,20 @@ Ultralytics 的代码本身**不随包分发**,仅在离线转换模型时用过
 
 ## 按需下载的模型
 
+点击「自动识别」后，应用从本仓库固定提交下载 `censor_n.mlpackage`，逐文件核对长度和 SHA-256，缓存在本机供离线检测使用。
+
 本地超分的三家模型**不随包分发**:第一次用到哪个,App 才从本仓库的预发布 Release
 [`upscale-models-v1`](https://github.com/StingGrey/Plana-App-ios/releases/tag/upscale-models-v1)
 下载哪个(核对 SHA-256 后解压到本机)。它们同样由本项目再分发,故在此列出。
 
 | 文件 | 出处 | 许可 |
 |---|---|---|
+| `models/censor_n.mlpackage` | 自动打码的检测模型,[deepghs/anime_censor_detection](https://huggingface.co/deepghs/anime_censor_detection) 的 `censor_detect_v1.0_n`。本项目只做了格式转换(PyTorch 权重 → Core ML,FP16,见 `tool/coreml/convert_censor.py`),**权重未经再训练** | **MIT**(权重仓库)。另见上方关于 YOLOv8 的说明 |
 | `waifu2x_cunet_2x.mlpackage` | [nagadomi/nunif](https://github.com/nagadomi/nunif) 的 waifu2x CUNet(`cunet/art/noise0_scale2x.pth`) | **MIT** |
 | `realcugan_2x.mlpackage` / `realcugan_4x.mlpackage` | [bilibili/ailab](https://github.com/bilibili/ailab/tree/main/Real-CUGAN) 的 Real-CUGAN v3(`up2x/up4x-latest-conservative.pth`) | **MIT** |
 | `realesrgan_anime_4x.mlpackage` | [xinntao/Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) 的 `RealESRGAN_x4plus_anime_6B.pth` | **BSD-3-Clause** |
 
-本项目只做了格式转换(PyTorch 权重 → Core ML,FP16,见 `tool/coreml/convert_upscale.py`),
+超分模型只做了格式转换(PyTorch 权重 → Core ML,FP16,见 `tool/coreml/convert_upscale.py`),
 **权重未经再训练**。转换用的网络结构(`tool/coreml/upscale_nets.py`)是照上游代码重写的,
 同样遵循上述许可。上游代码本身不随包分发。
 

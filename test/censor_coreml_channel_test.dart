@@ -18,6 +18,9 @@ void main() {
     Object? input;
     binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (c) async {
       calls.add(c.method);
+      if (c.method == 'load') {
+        expect(c.arguments, '/tmp/censor_n-test.mlpackage');
+      }
       if (c.method == 'run') {
         input = c.arguments;
         // 只有 0 号锚点上有一个目标:中心 (320,320)、100×100,第 2 类 0.9 分
@@ -39,7 +42,12 @@ void main() {
     );
 
     final rgba = Uint8List(640 * 640 * 4);
-    final boxes = await detectCensorBoxes(rgba, 640, 640);
+    final boxes = await detectCensorBoxes(
+      rgba,
+      640,
+      640,
+      packagePath: '/tmp/censor_n-test.mlpackage',
+    );
     await disposeCensorSession();
 
     expect(calls, ['load', 'run', 'dispose']);

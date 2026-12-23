@@ -2578,6 +2578,30 @@ abstract class AppLocalizations {
   /// **'保存扩图'**
   String get saveExpand;
 
+  /// No description provided for @censorFirstDetect.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动识别 · 需下载 {size}'**
+  String censorFirstDetect(String size);
+
+  /// No description provided for @censorDownloadProgress.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在下载打码模型 {percent}%'**
+  String censorDownloadProgress(int percent);
+
+  /// No description provided for @censorDownloadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'打码模型下载或校验失败，请检查网络与可用空间后重试。仍可手动涂抹。'**
+  String get censorDownloadFailed;
+
+  /// No description provided for @deleteCensorModelBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除本地打码模型和编译缓存？下次使用自动识别时需要重新下载。'**
+  String get deleteCensorModelBody;
+
   /// No description provided for @autoDetect.
   ///
   /// In zh, this message translates to:
