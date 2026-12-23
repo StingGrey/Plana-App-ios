@@ -435,6 +435,7 @@
   "censorMosaic": "Mosaic",
   "censorSolid": "Solid",
   "censorStripes": "Stripes",
+  "censorStripeThickness": "Thickness",
   "censorStripeGap": "Stripe gap",
   "colorBlack": "Black",
   "colorDarkGray": "Dark Gray",

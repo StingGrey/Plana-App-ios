@@ -1440,6 +1440,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get censorStripes => '横条';
 
   @override
+  String get censorStripeThickness => '横条粗细';
+
+  @override
   String get censorStripeGap => '横条间隔';
 
   @override

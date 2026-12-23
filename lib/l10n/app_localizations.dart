@@ -2614,6 +2614,12 @@ abstract class AppLocalizations {
   /// **'横条'**
   String get censorStripes;
 
+  /// No description provided for @censorStripeThickness.
+  ///
+  /// In zh, this message translates to:
+  /// **'横条粗细'**
+  String get censorStripeThickness;
+
   /// No description provided for @censorStripeGap.
   ///
   /// In zh, this message translates to:

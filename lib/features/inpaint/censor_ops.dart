@@ -15,7 +15,7 @@ import 'package:flutter/foundation.dart' show compute;
 import 'package:image/image.dart' as img;
 
 import '../../l10n/l10n.dart';
-import 'inpaint_ops.dart' show MaskGrid, kStripeGapMin, kStripeGapMax;
+import 'inpaint_ops.dart' show MaskGrid, kStripeMinPx, kStripeMaxPx;
 
 /// 打码样式。
 ///
@@ -83,7 +83,7 @@ typedef CensorReq = ({
 int defaultCensorBlock(int w, int h) =>
     (math.max(w, h) / 40 / 8).round().clamp(2, kCensorBlockMax);
 
-/// 默认粗细与间隔随图长边缩放。手调间隔时条本身的粗细不变。
+/// 默认粗细与间隔随图长边缩放。手动调节其中一项不影响另一项。
 ({int thickness, int gap}) defaultCensorStripes(MaskGrid grid) {
   final pitch = (math.max(grid.imgW, grid.imgH) / 80).round().clamp(4, 16);
   final thickness = (pitch * 5 / 8).round();
@@ -91,11 +91,13 @@ int defaultCensorBlock(int w, int h) =>
 }
 
 /// 预览和导出共用原图像素坐标。只裁剪显示区域,保留完整遮罩供切换样式和撤销。
-List<Rect> censorStripeRects(MaskGrid grid, {int? gap}) {
+List<Rect> censorStripeRects(MaskGrid grid, {int? thickness, int? gap}) {
   final defaults = defaultCensorStripes(grid);
-  final thickness = defaults.thickness;
-  final pitch =
-      thickness + (gap ?? defaults.gap).clamp(kStripeGapMin, kStripeGapMax);
+  final ink = (thickness ?? defaults.thickness).clamp(
+    kStripeMinPx,
+    kStripeMaxPx,
+  );
+  final pitch = ink + (gap ?? defaults.gap).clamp(kStripeMinPx, kStripeMaxPx);
   final stripes = <Rect>[];
   // 每个区域从第一根横条开始,大间隔也不会让小框整个落空。
   // displayRects 从上到下扫描,只需记住上一行各列所属区域的起点。
@@ -117,7 +119,7 @@ List<Rect> censorStripeRects(MaskGrid grid, {int? gap}) {
     origins.fillRange(gx0, gx1, origin);
     for (var y = top - (top - origin) % pitch; y < bottom; y += pitch) {
       final start = math.max(top, y);
-      final end = math.min(bottom, y + thickness);
+      final end = math.min(bottom, y + ink);
       if (start < end) {
         stripes.add(
           Rect.fromLTRB(row.left, start.toDouble(), right, end.toDouble()),
@@ -131,27 +133,30 @@ List<Rect> censorStripeRects(MaskGrid grid, {int? gap}) {
 /// 在 [png] 上按 [mask] 打码,返回新的 PNG 字节(后台 isolate)。
 ///
 /// [mask] 是 [MaskGrid.encode] 的字节;[block] 单位为格;[color] 是纯色和横条的
-/// 填充色(0xAARRGGBB,忽略 alpha)。[stripeGap] 是横条间保留的原图像素行数。
+/// 填充色(0xAARRGGBB,忽略 alpha)。[stripeThickness] 与 [stripeGap] 分别为
+/// 每根横条覆盖及条间保留的原图像素行数。
 Future<Uint8List> censorPng(
   Uint8List png,
   Uint8List mask, {
   required CensorStyle style,
   required int block,
   int color = kCensorColorDefault,
+  int? stripeThickness,
   int? stripeGap,
-}) => compute((CensorReq req) => censorPngSync(req, stripeGap: stripeGap), (
-  png: png,
-  mask: mask,
-  style: style,
-  block: block,
-  color: color,
-));
+}) => compute(
+  (CensorReq req) => censorPngSync(
+    req,
+    stripeThickness: stripeThickness,
+    stripeGap: stripeGap,
+  ),
+  (png: png, mask: mask, style: style, block: block, color: color),
+);
 
 /// [censorPng] 的同步实现(isolate 入口 / 单测直调)。
 ///
 /// 解码失败或**遮罩尺寸与图不符**时原样返回 —— 尺寸对不上多半是扩图/裁切后
 /// 拿了旧遮罩,这时候硬打只会盖错地方,不如什么都不做交给上层报错。
-Uint8List censorPngSync(CensorReq arg, {int? stripeGap}) {
+Uint8List censorPngSync(CensorReq arg, {int? stripeThickness, int? stripeGap}) {
   final png = arg.png;
   final mask = arg.mask;
   final style = arg.style;
@@ -164,7 +169,7 @@ Uint8List censorPngSync(CensorReq arg, {int? stripeGap}) {
   final w = src.width, h = src.height;
   if (style != CensorStyle.mosaic) {
     final rects = style == CensorStyle.stripes
-        ? censorStripeRects(grid, gap: stripeGap)
+        ? censorStripeRects(grid, thickness: stripeThickness, gap: stripeGap)
         : grid.displayRects();
     // 索引图要先展开,否则写入的颜色会被当成调色板下标。
     final out = src.hasPalette

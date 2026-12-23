@@ -174,6 +174,37 @@ void main() {
   });
 
   group('横条', () {
+    test('粗细独立于间隔,预览和 PNG 按相同的像素行覆盖', () async {
+      const w = 640, h = 83;
+      final grid = gridWith(w, h, [for (var y = 1; y <= 10; y++) (1, y)]);
+      final src = makePng(w, h);
+      final ref = decode(src);
+      for (final (thickness, gap) in [(1, null), (4, 9), (12, 9), (32, 1)]) {
+        final rects = censorStripeRects(grid, thickness: thickness, gap: gap);
+        final out = decode(
+          await censorPng(
+            src,
+            grid.encode(),
+            style: CensorStyle.stripes,
+            block: 2,
+            stripeThickness: thickness,
+            stripeGap: gap,
+          ),
+        );
+        // 长边 640 px 的默认间隔是 3 px,手调粗细后仍然保留。
+        for (var y = 0; y < h; y++) {
+          final covered =
+              y >= 8 && (y - 8) % (thickness + (gap ?? 3)) < thickness;
+          expect(rects.any((r) => r.top <= y && y < r.bottom), covered);
+          expect(
+            px(out, 10, y),
+            covered ? (0, 0, 0) : px(ref, 10, y),
+            reason: '粗细 $thickness px, 间隔 $gap, 第 $y 行',
+          );
+        }
+      }
+    });
+
     test('间隔按原图像素调节,条宽不变,跨格和独立小框都从第一条开始画', () async {
       const w = 640, h = 96;
       final grid = gridWith(w, h, [

@@ -1442,6 +1442,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get censorStripes => '横縞';
 
   @override
+  String get censorStripeThickness => '横縞の太さ';
+
+  @override
   String get censorStripeGap => '横縞の間隔';
 
   @override

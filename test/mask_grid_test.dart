@@ -122,13 +122,43 @@ void _prefsTests() {
       }
     });
 
-    test('横条间隔记住手调值,缺省时按图计算,异常值不越界', () {
-      const p = InpaintPrefs(censorStyle: 'stripes', stripeGap: 12);
-      expect(InpaintPrefs.fromJson(p.toJson()).stripeGap, 12);
+    test('横条粗细和间隔独立保存,旧偏好只恢复间隔', () {
+      const p = InpaintPrefs(
+        censorStyle: 'stripes',
+        stripeThickness: 4,
+        stripeGap: 12,
+      );
+      final restored = InpaintPrefs.fromJson(p.toJson());
+      expect(restored.stripeThickness, 4);
+      expect(restored.stripeGap, 12);
+      final old = InpaintPrefs.fromJson({
+        'censorStyle': 'stripes',
+        'stripeGap': 9,
+      });
+      expect(old.stripeThickness, isNull);
+      expect(old.stripeGap, 9);
+      expect(old.toJson(), isNot(contains('stripeThickness')));
+      expect(
+        InpaintPrefs.fromJson(const InpaintPrefs(stripeThickness: 2).toJson())
+            .stripeGap,
+        isNull,
+      );
+    });
+
+    test('横条粗细和间隔的异常值不越界', () {
+      expect(
+        InpaintPrefs.fromJson({'stripeThickness': 'x'}).stripeThickness,
+        isNull,
+      );
+      expect(InpaintPrefs.fromJson({'stripeThickness': 0}).stripeThickness, 1);
+      expect(
+        InpaintPrefs.fromJson({'stripeThickness': 64}).stripeThickness,
+        32,
+      );
       expect(InpaintPrefs.fromJson(const {}).stripeGap, isNull);
       expect(InpaintPrefs.fromJson({'stripeGap': 'x'}).stripeGap, isNull);
-      expect(InpaintPrefs.fromJson({'stripeGap': -1}).stripeGap, kStripeGapMin);
-      expect(InpaintPrefs.fromJson({'stripeGap': 80}).stripeGap, kStripeGapMax);
+      expect(InpaintPrefs.fromJson({'stripeGap': -1}).stripeGap, 1);
+      expect(InpaintPrefs.fromJson({'stripeGap': 80}).stripeGap, 32);
     });
 
     test('旧版本存的 JSON(没有新字段)读回来是默认值', () {

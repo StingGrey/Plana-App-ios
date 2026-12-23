@@ -1539,6 +1539,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get censorStripes => 'Stripes';
 
   @override
+  String get censorStripeThickness => 'Thickness';
+
+  @override
   String get censorStripeGap => 'Stripe gap';
 
   @override

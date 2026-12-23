@@ -166,7 +166,7 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
   CensorStyle _censorStyle = CensorStyle.mosaic;
   int _censorBlock = 4;
   int _censorColor = kCensorColorDefault; // 纯色和横条共用
-  int? _stripeGap; // 未手调时随图片尺寸缩放
+  int? _stripeThickness, _stripeGap; // 未手调时随图片尺寸缩放
   Set<CensorClass> _censorParts = {...CensorClass.values}; // 自动识别涂哪些部位
 
   /// 整图马赛克降采样底片:按块尺寸(block*8 px)缩成块级纹理,绘制时
@@ -210,7 +210,7 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
 
   int _rev = 0; // 遮罩版本号(驱动重绘与 rects 缓存)
   List<ui.Rect>? _rectsCache;
-  (int, int?)? _rectsKey;
+  (int, bool, int?, int?)? _rectsKey;
   ui.Path? _outlineCache;
   int _outlineRev = -1;
 
@@ -252,6 +252,7 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
     _censorStyle =
         CensorStyle.values.asNameMap()[p.censorStyle] ?? CensorStyle.mosaic;
     _censorColor = p.censorColor;
+    _stripeThickness = p.stripeThickness;
     _stripeGap = p.stripeGap;
     _censorParts = {
       for (final c in CensorClass.values)
@@ -277,6 +278,7 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
           },
           censorStyle: _censorStyle.name,
           censorColor: _censorColor,
+          stripeThickness: _stripeThickness,
           stripeGap: _stripeGap,
           censorParts: {for (final c in _censorParts) c.name},
         ),
@@ -390,14 +392,16 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
   List<ui.Rect> get _maskRects {
     final grid = _grid;
     if (grid == null) return const [];
-    final gap = _censorMode && _censorStyle == CensorStyle.stripes
-        ? _stripeGap ?? defaultCensorStripes(grid).gap
-        : null;
-    final key = (_rev, gap);
+    final striped = _censorMode && _censorStyle == CensorStyle.stripes;
+    final key = (_rev, striped, _stripeThickness, _stripeGap);
     if (_rectsKey != key) {
-      _rectsCache = gap == null
-          ? grid.displayRects()
-          : censorStripeRects(grid, gap: gap);
+      _rectsCache = striped
+          ? censorStripeRects(
+              grid,
+              thickness: _stripeThickness,
+              gap: _stripeGap,
+            )
+          : grid.displayRects();
       _rectsKey = key;
     }
     return _rectsCache!;
@@ -1304,29 +1308,53 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
     });
   }
 
-  Widget _buildStripeGap(MaskGrid grid) {
-    final gap = _stripeGap ?? defaultCensorStripes(grid).gap;
-    return ParamSlider(
-      label: context.l10n.censorStripeGap,
-      dense: true,
-      value: gap.toDouble(),
-      valueText: '$gap px',
-      min: kStripeGapMin.toDouble(),
-      max: kStripeGapMax.toDouble(),
-      divisions: kStripeGapMax - kStripeGapMin,
-      onChanged: (v) {
-        if (mounted && v.round() != gap) setState(() => _stripeGap = v.round());
-      },
-      trailing: TextButton(
-        style: TextButton.styleFrom(
-          visualDensity: VisualDensity.compact,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  Widget _buildStripeControls(MaskGrid grid) {
+    final defaults = defaultCensorStripes(grid);
+    Widget control({
+      required String label,
+      required int? overridePx,
+      required int defaultPx,
+      required ValueChanged<int?> onChanged,
+    }) {
+      final px = overridePx ?? defaultPx;
+      return Expanded(
+        child: ParamSlider(
+          label: label,
+          dense: true,
+          value: px.toDouble(),
+          valueText: '$px px',
+          min: kStripeMinPx.toDouble(),
+          max: kStripeMaxPx.toDouble(),
+          divisions: kStripeMaxPx - kStripeMinPx,
+          onChanged: (v) {
+            if (mounted && v.round() != px) onChanged(v.round());
+          },
+          trailing: IconButton(
+            tooltip: '$label · ${context.l10n.resetSettings}',
+            icon: const Icon(Icons.restore_rounded, size: 18),
+            visualDensity: VisualDensity.compact,
+            onPressed: overridePx == null ? null : () => onChanged(null),
+          ),
         ),
-        onPressed: _stripeGap == null
-            ? null
-            : () => setState(() => _stripeGap = null),
-        child: Text(context.l10n.resetSettings),
-      ),
+      );
+    }
+
+    return Row(
+      children: [
+        control(
+          label: context.l10n.censorStripeThickness,
+          overridePx: _stripeThickness,
+          defaultPx: defaults.thickness,
+          onChanged: (px) => setState(() => _stripeThickness = px),
+        ),
+        const SizedBox(width: 20),
+        control(
+          label: context.l10n.censorStripeGap,
+          overridePx: _stripeGap,
+          defaultPx: defaults.gap,
+          onChanged: (px) => setState(() => _stripeGap = px),
+        ),
+      ],
     );
   }
 
@@ -1394,6 +1422,7 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
         style: _censorStyle,
         block: _censorBlock,
         color: _censorColor,
+        stripeThickness: _stripeThickness,
         stripeGap: _stripeGap,
       );
       if (!mounted) return;
@@ -1835,7 +1864,7 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
               ),
               if (_censorMode) ...[
                 if (_censorStyle == CensorStyle.stripes && grid != null)
-                  _buildStripeGap(grid),
+                  _buildStripeControls(grid),
                 // 紧贴在「自动识别」那颗 CTA 上方:它只管那一下
                 const SizedBox(height: 8),
                 _buildCensorParts(),
@@ -2274,6 +2303,7 @@ class _CanvasPainter extends CustomPainter {
          state._censorPreview,
          state._censorPreviewBlockPx,
          state._censorColor,
+         state._stripeThickness,
          state._stripeGap,
        ),
        super(repaint: state._canvasTick);
