@@ -32,8 +32,8 @@ enum AppFont {
   openDyslexic(
     'OpenDyslexic',
     previewFamily: 'PlanaSample05',
-    bytes: 175872,
-    digest: '32f5840fb2bf844bdabafe372591ddfb9286e98117f5b21950aaf54ea856919a',
+    bytes: 41088,
+    digest: 'e2da53e6ae0d57455acaecf9151769780f875f17ce0aed72d90a7be3edf98b57',
   ),
   grandstander(
     'Grandstander',
@@ -70,11 +70,18 @@ enum AppFont {
 
   /// 固定到包含原始字体的提交，避免上游版本变化导致预览或校验不一致。
   Uri get url {
+    // Regular 2.001 与 Claude 网页版的字宽一致。旧的 0.990 字距更宽。
+    if (this == openDyslexic) {
+      return Uri.https(
+        'raw.githubusercontent.com',
+        '/antijingoist/open-dyslexic/03aa68333abaef14718091a46bff52794b34cf39'
+            '/otf/OpenDyslexic-Regular.otf',
+      );
+    }
     const rev = 'f8df8b9dd9826e293f97237831f35cda919f0c56';
-    final ext = this == openDyslexic ? 'otf' : 'ttf';
     return Uri.https(
       'raw.githubusercontent.com',
-      '/StingGrey/Plana-App-ios/$rev/assets/fonts/$family.$ext',
+      '/StingGrey/Plana-App-ios/$rev/assets/fonts/$family.ttf',
     );
   }
 

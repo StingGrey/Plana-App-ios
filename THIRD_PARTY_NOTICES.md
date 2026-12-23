@@ -40,12 +40,15 @@ graphics-shapes 与 Compose Material 3 `MaterialShapes` 的 Dart 移植),
 
 ## 界面字体
 
-八款界面字体及其预览子集均按 SIL Open Font License 1.1 分发。
-安装包仅含由 `tool/build_font_previews.py` 生成并更名的 PlanaSample01 至 PlanaSample08 预览子集，选用后才从本仓库下载完整字体。
+安装包仅含由 `tool/build_font_previews.py` 生成并更名的 PlanaSample01 至 PlanaSample08 预览子集。选用字体时才下载完整字库。
+
+[OpenDyslexic Regular 2.001](https://github.com/antijingoist/open-dyslexic/blob/03aa68333abaef14718091a46bff52794b34cf39/otf/OpenDyslexic-Regular.otf) 和预览子集 PlanaSample05 使用 Bitstream Vera 许可，Abelardo Gonzalez 的修改和新增字形按 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) 授权。完整字库来自作者的仓库。
+其余七款字体及其预览子集均按 SIL Open Font License 1.1 分发，完整字库来自本仓库。
+
 各字体的[版权声明和许可原文](assets/fonts/licenses/)随应用打包，可在「关于」页查看。
 
 - [荆南麦圆体](https://github.com/maoken-fonts/KNMaiyuan) · [游趣体](https://github.com/Des-Magmeta/ChildFunSans) · [站酷快乐体](https://github.com/google/fonts/tree/main/ofl/zcoolkuaile) · [黑糖话梅](https://github.com/lxgw/BlackSugarPlumCandy)
-- [OpenDyslexic](https://github.com/antijingoist/opendyslexic) · [Grandstander](https://github.com/google/fonts/tree/main/ofl/grandstander) · [Itim](https://github.com/google/fonts/tree/main/ofl/itim) · [DynaPuff](https://github.com/google/fonts/tree/main/ofl/dynapuff)
+- [Grandstander](https://github.com/google/fonts/tree/main/ofl/grandstander) · [Itim](https://github.com/google/fonts/tree/main/ofl/itim) · [DynaPuff](https://github.com/google/fonts/tree/main/ofl/dynapuff)
 
 ## 功能移植说明
 
