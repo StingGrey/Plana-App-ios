@@ -17,7 +17,10 @@ ENGLISH = ['OpenDyslexic.otf', 'Grandstander.ttf', 'Itim.ttf', 'DynaPuff.ttf']
 
 def make_preview(i, source):
     sample = '草莓布丁和热奶茶' if source in CHINESE else 'Berry pudding'
-    if len(sys.argv) > 1:
+    if source == 'OpenDyslexic.otf':
+        # REV 中是 0.990。仓库保留 2.001 原件供生成和测试，不打进应用。
+        data = (Path('assets/fonts') / source).read_bytes()
+    elif len(sys.argv) > 1:
         data = (Path(sys.argv[1]) / source).read_bytes()
     else:
         data = subprocess.check_output(['git', 'show', f'{REV}:assets/fonts/{source}'])
