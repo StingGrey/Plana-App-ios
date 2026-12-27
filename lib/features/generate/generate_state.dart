@@ -233,6 +233,18 @@ class GenerateNotifier extends Notifier<GenerateState> {
 
   void clearCharacters() => state = state.copyWith(characters: const []);
 
+  List<CharacterPrompt> _disabledCharacters() => [
+    for (final c in state.characters)
+      if (c.enabled) c.copyWith(enabled: false) else c,
+  ];
+
+  /// 只停用旧卡，保留提示词、草稿和站位，不展开角色面板。
+  void disableCharacters() {
+    if (state.characters.any((c) => c.enabled)) {
+      state = state.copyWith(characters: _disabledCharacters());
+    }
+  }
+
   /// 参数导入:把元数据角色写入(replace=完全覆盖清空原有;否则额外追加),
   /// 尊重按模型的角色上限([maxCharactersOf])。追加时名称按最终位置续号。
   /// position 'A1'..'E5' 网格 id 或 'x,y' 自由坐标(V5),null=AUTO。
@@ -281,10 +293,7 @@ class GenerateNotifier extends Notifier<GenerateState> {
     final incoming = chars.take(room);
     final disable =
         disableExisting && incoming.any((c) => c.positive.trim().isNotEmpty);
-    final base = [
-      for (final c in state.characters)
-        if (disable && c.enabled) c.copyWith(enabled: false) else c,
-    ];
+    final base = disable ? _disabledCharacters() : [...state.characters];
     for (final c in incoming) {
       base.add(
         CharacterPrompt(

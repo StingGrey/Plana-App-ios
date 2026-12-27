@@ -452,6 +452,8 @@
   "encodingOnlyUnknown": "仅编码 · 来源模型未知,无法导入",
   "paramsOnlyCantImport": "仅有参数,无法导入",
   "genSettings": "生成设置",
+  "autoDisableCharacters": "自动停用旧角色",
+  "autoDisableCharactersHint": "添加角色或普通法典词条时停用旧卡，即使词条没有角色提示词。单独添加画风、构图等素材时保留旧卡。",
   "promptSections": "分区提示词",
   "disablePromptSectionsQ": "关闭分区提示词?",
   "disablePromptSectionsBody": "已有分区的画布将按顺序合并为主提示词,停用分区的标签保留为禁用状态。",

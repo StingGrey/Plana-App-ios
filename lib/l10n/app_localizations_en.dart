@@ -1331,6 +1331,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get genSettings => 'Generation Settings';
 
   @override
+  String get autoDisableCharacters =>
+      'Automatically disable existing characters';
+
+  @override
+  String get autoDisableCharactersHint =>
+      'Applies to new characters and full Codex prompts, even without character prompts. Adding just a style or composition leaves existing cards unchanged.';
+
+  @override
   String get promptSections => 'Prompt Sections';
 
   @override

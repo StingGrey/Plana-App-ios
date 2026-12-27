@@ -204,7 +204,7 @@ class GenSettingsPage extends ConsumerWidget {
             ),
           ]),
           const SizedBox(height: 16),
-          const SettingsLabel('灵感'),
+          SettingsLabel(context.l10n.tabInspiration),
           const _InspirationCard(),
           const SizedBox(height: 16),
           SettingsLabel(context.l10n.galleryDefaultSave),
@@ -462,27 +462,34 @@ class _ButtonsCard extends ConsumerWidget {
   }
 }
 
-/// 灵感页写进主提示词的方式:追加(默认)/ 清除并添加。
+/// 灵感页写入主提示词和处理旧角色卡的方式。
 class _InspirationCard extends ConsumerWidget {
   const _InspirationCard();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final on = ref.watch(uiPrefsProvider.select((p) => p.inspirationReplace));
+    final prefs = ref.watch(uiPrefsProvider);
+    final titleStyle = context.texts.bodyMedium!.copyWith(
+      fontWeight: FontWeight.w600,
+    );
     return SettingsCard(
       children: [
         SwitchListTile(
-          value: on,
+          value: prefs.inspirationReplace,
           onChanged: (v) => ref
               .read(uiPrefsProvider.notifier)
               .patch((x) => x.copyWith(inspirationReplace: v)),
-          title: Text(
-            '清除并添加',
-            style: context.texts.bodyMedium!.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
-          ),
+          title: Text('清除并添加', style: titleStyle),
           subtitle: const Text('加入主提示词前先清空正向提示词和分区;关掉则追加在后面'),
+          contentPadding: const EdgeInsets.fromLTRB(16, 2, 10, 2),
+        ),
+        SwitchListTile(
+          value: prefs.inspirationDisableCharacters,
+          onChanged: (v) => ref
+              .read(uiPrefsProvider.notifier)
+              .patch((x) => x.copyWith(inspirationDisableCharacters: v)),
+          title: Text(context.l10n.autoDisableCharacters, style: titleStyle),
+          subtitle: Text(context.l10n.autoDisableCharactersHint),
           contentPadding: const EdgeInsets.fromLTRB(16, 2, 10, 2),
         ),
       ],

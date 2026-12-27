@@ -374,6 +374,8 @@
   "encodingOnlyUnknown": "Encoding only · unknown source model; can't import",
   "paramsOnlyCantImport": "Settings only; can't import",
   "genSettings": "Generation Settings",
+  "autoDisableCharacters": "Automatically disable existing characters",
+  "autoDisableCharactersHint": "Applies to new characters and full Codex prompts, even without character prompts. Adding just a style or composition leaves existing cards unchanged.",
   "promptSections": "Prompt Sections",
   "disablePromptSectionsQ": "Disable prompt sections?",
   "disablePromptSectionsBody": "Canvases with sections will be merged into the main prompt in order. Tags from disabled sections will remain disabled.",
