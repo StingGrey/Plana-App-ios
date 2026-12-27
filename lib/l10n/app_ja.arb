@@ -28,6 +28,8 @@
   "clearNegativePrompt": "除外したい要素をクリア",
   "clearedNegativePrompt": "除外したい要素をクリアしました",
   "importAppendEnd": "末尾に追加",
+  "autoDisableCharacters": "既存のキャラクターを自動で無効にする",
+  "autoDisableCharactersHint": "キャラクターや通常の法典の項目を追加すると、キャラクタープロンプトがなくても既存のカードを無効にします。画風や構図などの素材だけを追加する場合は対象外です。",
   "promptSections": "プロンプトのセクション分け",
   "disablePromptSectionsQ": "セクション分けをオフにしますか？",
   "disablePromptSectionsBody": "各キャンバスのセクションを順番にメインプロンプトにまとめます。無効なセクションのタグは無効のまま残ります。",

@@ -48,8 +48,8 @@ Future<T?> _sheet<T>(BuildContext context, Widget child) =>
 /// 把一条法典词条追加进创作页,返回角色卡的落地情况(供调用方措辞)。
 ///
 /// 公共部分新建一格分区,不折叠(格子名是词条标题,见 GenerateNotifier.addEntrySections)。
-/// [artist] 为 true 时按画风分区写入(画师串词典)。
-/// 灵感页加入新角色时停用旧卡。创作页多选追加时将 [disableExistingCharacters] 设为 false。
+/// 画师串词典按画风分区写入。
+/// 灵感页按偏好停用旧卡，创作页多选追加时将 [disableExistingCharacters] 设为 false。
 ///
 /// 角色段有两种来源:
 ///  ① 数据源的 `characterPrompts` 字段([CodexEntry.characters]);
@@ -59,11 +59,12 @@ Future<T?> _sheet<T>(BuildContext context, Widget child) =>
 ({int added, int dropped}) codexAddToPrompt(
   WidgetRef ref,
   CodexEntry e, {
-  bool artist = false,
+  CodexType type = CodexType.codex,
   bool disableExistingCharacters = true,
 }) {
   final gen = ref.read(generateProvider);
   final isNai = providerOfModel(gen.params.model) == GenProvider.nai;
+  final artist = type == CodexType.string;
 
   // 非 NAI:整条(公共 + 角色段)一起进分区
   if (!isNai) {
@@ -79,29 +80,43 @@ Future<T?> _sheet<T>(BuildContext context, Widget child) =>
           (index: slot, positive: c.prompt.trim(), negative: ''),
   ];
   final split = fromField.isEmpty ? splitCodexCharacters(e.tags) : null;
-  final chars = fromField.isNotEmpty
-      ? fromField
-      : [
-          for (final c in split!.characters)
-            (index: c.index, positive: c.positive, negative: c.negative),
-        ];
-  final hasChars = chars.isNotEmpty;
-  final base = fromField.isNotEmpty
-      ? e.tags
-      : (hasChars ? split!.base : e.tags);
-
+  final base = split != null && split.hasCharacters ? split.base : e.tags;
   _codexSectionInto(ref, e, base, artist: artist);
 
-  if (!hasChars) return (added: 0, dropped: 0);
-  final added = ref.read(generateProvider.notifier).addCharactersFilled([
+  final disableExisting =
+      disableExistingCharacters &&
+      ref.read(uiPrefsProvider).inspirationDisableCharacters;
+  final notifier = ref.read(generateProvider.notifier);
+  if (split != null && !split.hasCharacters) {
+    // 没有角色段时只看公共部分，空的 charN 标记不算提示词。
+    if (disableExisting && split.base.isNotEmpty && _isFullPrompt(type, e)) {
+      notifier.disableCharacters();
+    }
+    return (added: 0, dropped: 0);
+  }
+  final chars = split == null
+      ? fromField
+      : [
+          for (final c in split.characters)
+            (index: c.index, positive: c.positive, negative: c.negative),
+        ];
+  final added = notifier.addCharactersFilled([
     for (final c in chars)
       (
         name: c.index > 0 ? '角色 ${c.index}' : '角色',
         positive: c.positive,
         negative: c.negative,
       ),
-  ], disableExisting: disableExistingCharacters);
+  ], disableExisting: disableExisting);
   return (added: added, dropped: chars.length - added);
+}
+
+/// 画风、构图等素材是对当前提示词的补充。收藏缺少法典类型时也保留旧卡。
+bool _isFullPrompt(CodexType type, CodexEntry entry) {
+  if (type != CodexType.codex && type != CodexType.pack) return false;
+  // 社区绘集整本都是 pack，按投稿的分类区分素材和成品。
+  return entry.community == null ||
+      !const {'画风', '服装', '动作', '构图', '场景'}.contains(entry.path.firstOrNull);
 }
 
 /// 一段内容自成一格分区(不折叠),格子名是词条标题,没标题时画师串词典叫「画风」、
@@ -795,11 +810,7 @@ class _DetailSheetState extends ConsumerState<_DetailSheet>
       final undo = ref.read(uiPrefsProvider).inspirationReplace
           ? ref.read(canvasWorkspaceProvider.notifier).clearPositiveWithUndo()
           : null;
-      final r = codexAddToPrompt(
-        ref,
-        e,
-        artist: widget.codex.type == CodexType.string,
-      );
+      final r = codexAddToPrompt(ref, e, type: widget.codex.type);
       final shell = ref.read(shellIndexProvider.notifier);
       Navigator.pop(context);
       hintSnack(

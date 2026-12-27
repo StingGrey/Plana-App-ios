@@ -37,6 +37,7 @@ class UiPrefs {
     this.cardUnderscore = true,
     this.cardAddSection = true,
     this.inspirationReplace = false,
+    this.inspirationDisableCharacters = true,
     this.lastPages = const {},
     this.collapsedAlbumGroups = const {},
   });
@@ -102,6 +103,9 @@ class UiPrefs {
   /// 清的范围同提示词卡头「清空」:主体正向 + 分区;负面照旧追加。
   final bool inspirationReplace;
 
+  /// 从灵感页加入角色或法典提示词时，停用当前画布上的旧角色卡。
+  final bool inspirationDisableCharacters;
+
   /// 分页面板上次停在哪一页:键是哪个面板(灵感页 / 灵感库面板 / 选角色),
   /// 值是那一页的键(分类 webId,法典是 `codex`)。
   final Map<String, String> lastPages;
@@ -129,6 +133,7 @@ class UiPrefs {
     bool? cardUnderscore,
     bool? cardAddSection,
     bool? inspirationReplace,
+    bool? inspirationDisableCharacters,
     Map<String, String>? lastPages,
     Set<String>? collapsedAlbumGroups,
   }) => UiPrefs(
@@ -155,6 +160,8 @@ class UiPrefs {
     cardUnderscore: cardUnderscore ?? this.cardUnderscore,
     cardAddSection: cardAddSection ?? this.cardAddSection,
     inspirationReplace: inspirationReplace ?? this.inspirationReplace,
+    inspirationDisableCharacters:
+        inspirationDisableCharacters ?? this.inspirationDisableCharacters,
     lastPages: lastPages ?? this.lastPages,
     collapsedAlbumGroups: collapsedAlbumGroups ?? this.collapsedAlbumGroups,
   );
@@ -179,6 +186,7 @@ class UiPrefs {
     'cardUnderscore': cardUnderscore,
     'cardAddSection': cardAddSection,
     'inspirationReplace': inspirationReplace,
+    'inspirationDisableCharacters': inspirationDisableCharacters,
     'lastPages': lastPages,
     'collapsedAlbumGroups': collapsedAlbumGroups.toList(),
   };
@@ -252,6 +260,7 @@ class UiPrefs {
         ? j['cardAddSection'] as bool
         : true,
     inspirationReplace: j['inspirationReplace'] == true,
+    inspirationDisableCharacters: j['inspirationDisableCharacters'] != false,
     lastPages: {
       if (j['lastPages'] case final Map m)
         for (final e in m.entries)

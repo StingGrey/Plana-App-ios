@@ -1244,6 +1244,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get genSettings => '生成设置';
 
   @override
+  String get autoDisableCharacters => '自动停用旧角色';
+
+  @override
+  String get autoDisableCharactersHint =>
+      '添加角色或普通法典词条时停用旧卡，即使词条没有角色提示词。单独添加画风、构图等素材时保留旧卡。';
+
+  @override
   String get promptSections => '分区提示词';
 
   @override

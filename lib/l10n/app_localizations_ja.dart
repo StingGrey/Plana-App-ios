@@ -1245,6 +1245,13 @@ class AppLocalizationsJa extends AppLocalizations {
   String get genSettings => '生成设置';
 
   @override
+  String get autoDisableCharacters => '既存のキャラクターを自動で無効にする';
+
+  @override
+  String get autoDisableCharactersHint =>
+      'キャラクターや通常の法典の項目を追加すると、キャラクタープロンプトがなくても既存のカードを無効にします。画風や構図などの素材だけを追加する場合は対象外です。';
+
+  @override
   String get promptSections => 'プロンプトのセクション分け';
 
   @override

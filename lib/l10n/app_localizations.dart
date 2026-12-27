@@ -2254,6 +2254,18 @@ abstract class AppLocalizations {
   /// **'生成设置'**
   String get genSettings;
 
+  /// No description provided for @autoDisableCharacters.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动停用旧角色'**
+  String get autoDisableCharacters;
+
+  /// No description provided for @autoDisableCharactersHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'添加角色或普通法典词条时停用旧卡，即使词条没有角色提示词。单独添加画风、构图等素材时保留旧卡。'**
+  String get autoDisableCharactersHint;
+
   /// No description provided for @promptSections.
   ///
   /// In zh, this message translates to:

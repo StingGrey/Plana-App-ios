@@ -5,15 +5,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:plana_app/core/auth/bot_session_store.dart';
 import 'package:plana_app/core/store/app_stores.dart';
 import 'package:plana_app/core/store/gen_settings.dart';
+import 'package:plana_app/core/store/ui_prefs.dart';
 import 'package:plana_app/core/theme/app_theme.dart';
+import 'package:plana_app/features/generate/canvas_state.dart';
 import 'package:plana_app/features/generate/generate_state.dart';
 import 'package:plana_app/features/generate/models.dart';
+import 'package:plana_app/features/inspiration/codex/codex_community.dart';
 import 'package:plana_app/features/inspiration/codex/codex_models.dart';
 import 'package:plana_app/features/inspiration/codex/codex_sheets.dart';
 import 'package:plana_app/features/inspiration/inspiration_page.dart';
 import 'package:plana_app/features/inspiration/public_tags.dart';
 import 'package:plana_app/features/inspiration/tag_library.dart';
 import 'package:plana_app/features/inspiration/tag_models.dart';
+import 'package:plana_app/features/profile/gen_settings_page.dart';
 import 'package:plana_app/l10n/l10n.dart';
 
 class _Library extends TagLibrary {
@@ -135,6 +139,52 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
+  testWidgets('生成设置默认自动停用，关闭后重读偏好再添加角色也保留旧卡', (tester) async {
+    final container = await pumpInspiration(tester, const [
+      TagEntry(
+        id: 'c1',
+        category: TagCategory.character,
+        name: '甲',
+        positive: 'red hair',
+      ),
+    ]);
+    final gen = container.read(generateProvider.notifier);
+    gen.addCharacter();
+    final nav = tester.state<NavigatorState>(find.byType(Navigator));
+    nav.push(MaterialPageRoute<void>(builder: (_) => const GenSettingsPage()));
+    await tester.pumpAndSettle();
+    final label = find.text('自动停用旧角色');
+    await tester.scrollUntilVisible(
+      label,
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    final tile = find.ancestor(
+      of: label,
+      matching: find.byType(SwitchListTile),
+    );
+    expect(tester.widget<SwitchListTile>(tile).value, isTrue);
+    await tester.tap(label);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(tile).value, isFalse);
+    nav.pop();
+    await tester.pumpAndSettle();
+    container.invalidate(uiPrefsProvider);
+    expect(
+      container.read(uiPrefsProvider).inspirationDisableCharacters,
+      isFalse,
+    );
+    expect(container.read(uiPrefsProvider).inspirationReplace, isFalse);
+
+    await tester.tap(find.byKey(const ValueKey('c1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('添加 (1)'));
+    await tester.pumpAndSettle();
+    expect(gen.state.characters.map((c) => c.enabled), [true, true]);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
   testWidgets('灵感页未分区时添加画风:直接新建画风分区,主提示词不折叠', (tester) async {
     final container = await pumpInspiration(tester, [_styleA12]);
     container.read(generateProvider.notifier).addCharacter();
@@ -186,11 +236,104 @@ void main() {
     return ref;
   }
 
-  testWidgets('法典页仅在成功添加角色时停用旧卡,兼容内联写法和角色字段', (tester) async {
+  testWidgets('法典只有主提示词时也停用旧卡，满卡不影响，撤销时恢复原状', (tester) async {
+    final ref = await pumpCodex(tester);
+    final gen = ref.read(generateProvider.notifier);
+    gen.setPrompts(positive: '1girl');
+    gen.replaceCharacters([
+      for (var i = 0; i < kMaxCharacters; i++)
+        CharacterPrompt(
+          id: 'c$i',
+          name: '旧角色',
+          positive: 'hat',
+          enabled: i != 0,
+        ),
+    ]);
+    final before = gen.state.characters;
+    final undo = ref
+        .read(canvasWorkspaceProvider.notifier)
+        .clearPositiveWithUndo();
+    final result = codexAddToPrompt(
+      ref,
+      const CodexEntry(id: 'plain', title: '风景', tags: 'lake'),
+    );
+    expect(result, (added: 0, dropped: 0));
+    expect(gen.state.sections.last.positive, 'lake');
+    expect(gen.state.characters, hasLength(kMaxCharacters));
+    expect(gen.state.characters.every((c) => !c.enabled), isTrue);
+    expect(gen.state.characters.first, same(before.first));
+    expect(gen.state.characters.last.positive, 'hat');
+    undo();
+    expect(gen.state.prompt, '1girl');
+    expect(gen.state.characters, before);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('法典关闭自动停用或从创作页追加时，有无角色段都保留旧卡', (tester) async {
+    final ref = await pumpCodex(tester);
+    final gen = ref.read(generateProvider.notifier);
+    gen.addCharacter();
+    const plain = CodexEntry(id: 'base', title: '风景', tags: 'lake');
+    const person = CodexEntry(id: 'char', title: '人物', tags: 'char1:hat');
+    codexAddToPrompt(ref, plain, disableExistingCharacters: false);
+    codexAddToPrompt(ref, person, disableExistingCharacters: false);
+    expect(gen.state.characters.map((c) => c.enabled), [true, true]);
+    ref
+        .read(uiPrefsProvider.notifier)
+        .patch((p) => p.copyWith(inspirationDisableCharacters: false));
+    gen.clearPositive();
+    codexAddToPrompt(ref, plain);
+    codexAddToPrompt(ref, person);
+    expect(gen.state.characters.map((c) => c.enabled), [true, true, true]);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('空词条、单独添加素材和非 NAI 不停用旧卡', (tester) async {
+    final ref = await pumpCodex(tester);
+    final gen = ref.read(generateProvider.notifier);
+    gen.addCharacter();
+    codexAddToPrompt(ref, const CodexEntry(id: 'empty', title: '', tags: ' '));
+    codexAddToPrompt(
+      ref,
+      const CodexEntry(id: 'blank', title: '', tags: 'char1: '),
+    );
+    for (final type in [
+      CodexType.string,
+      CodexType.composition,
+      CodexType.unknown,
+    ]) {
+      codexAddToPrompt(
+        ref,
+        CodexEntry(id: type.name, title: type.name, tags: type.name),
+        type: type,
+      );
+      expect(gen.state.characters.single.enabled, isTrue, reason: type.name);
+    }
+    codexAddToPrompt(
+      ref,
+      const CodexEntry(
+        id: 'style',
+        title: '水墨',
+        tags: 'ink',
+        path: ['画风'],
+        community: CommunityInfo(),
+      ),
+      type: CodexType.pack,
+    );
+    expect(gen.state.characters.single.enabled, isTrue);
+    gen.setModel(animaModels.first);
+    codexAddToPrompt(
+      ref,
+      const CodexEntry(id: 'scene', title: '风景', tags: 'lake'),
+    );
+    expect(gen.state.characters.single.enabled, isTrue);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('法典空白角色字段、内联写法和角色范围都停用旧卡，满额添加失败时保留', (tester) async {
     final ref = await pumpCodex(tester);
     final notifier = ref.read(generateProvider.notifier);
     notifier.addCharacter();
-    // 字段和内联角色都走同一个停用规则。空角色和普通分区不影响现有角色。
     codexAddToPrompt(
       ref,
       const CodexEntry(
@@ -200,7 +343,11 @@ void main() {
         characters: [CodexCharacter('char1', '  ')],
       ),
     );
-    expect(notifier.state.characters.single.enabled, isTrue);
+    expect(notifier.state.characters.single.enabled, isFalse);
+    notifier.updateCharacter(
+      notifier.state.characters.single.id,
+      enabled: true,
+    );
     codexAddToPrompt(
       ref,
       const CodexEntry(
@@ -270,14 +417,14 @@ void main() {
     expect(gen.characters, hasLength(1));
     expect(gen.characters.single.positive, 'girl, smile');
 
-    // 2. 画师串词典(artist: true):新建画风分区
+    // 2. 画师串词典:新建画风分区
     notifier.clearPositive();
     notifier.clearCharacters();
     notifier.setPrompts(positive: '1girl');
     codexAddToPrompt(
       ref,
       const CodexEntry(id: 'e2', title: '厚涂串', tags: 'wlop, impasto'),
-      artist: true,
+      type: CodexType.string,
     );
     gen = ref.read(generateProvider);
     expect([for (final s in gen.sections) s.name], ['主体', '厚涂串']);

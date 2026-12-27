@@ -66,12 +66,13 @@ void main() {
     expect(UiPrefs.fromJson(const {}).inspirationColumns, {});
   });
 
-  test('吸底栏按钮显隐与灵感「清除并添加」:往返一致,缺键 / 坏值回默认', () {
+  test('吸底栏按钮显隐与灵感设置:往返一致,缺键 / 坏值回默认', () {
     const p = UiPrefs(
       barImport: false,
       barLoop: true,
       barQueue: false,
       inspirationReplace: true,
+      inspirationDisableCharacters: false,
     );
     final back = UiPrefs.fromJson(
       jsonDecode(jsonEncode(p.toJson())) as Map<String, dynamic>,
@@ -80,23 +81,27 @@ void main() {
     expect(back.barLoop, isTrue);
     expect(back.barQueue, isFalse);
     expect(back.inspirationReplace, isTrue);
+    expect(back.inspirationDisableCharacters, isFalse);
 
-    // 默认:三颗全显示、追加
+    // 默认:三颗全显示、追加、自动停用旧角色
     const d = UiPrefs();
     final empty = UiPrefs.fromJson(const {});
     for (final x in [d, empty]) {
       expect([x.barImport, x.barLoop, x.barQueue], [true, true, true]);
       expect(x.inspirationReplace, isFalse);
+      expect(x.inspirationDisableCharacters, isTrue);
     }
     final bad = UiPrefs.fromJson({
       'barImport': 'x',
       'barQueue': 0,
       'inspirationReplace': 'yes',
+      'inspirationDisableCharacters': 'false',
       'galleryColumns': 4,
     });
     expect(bad.barImport, isTrue);
     expect(bad.barQueue, isTrue);
     expect(bad.inspirationReplace, isFalse);
+    expect(bad.inspirationDisableCharacters, isTrue);
     expect(bad.galleryColumns, 4, reason: '一项是垃圾值不该连累其余项');
   });
 
