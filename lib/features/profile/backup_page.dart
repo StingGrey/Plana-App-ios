@@ -6,8 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/auth/bot_session_store.dart';
-import '../../core/net/backend_client.dart';
 import '../../core/net/google_drive.dart';
 import '../../core/platform/platform_support.dart';
 import '../../core/store/storage_stats.dart' show fmtBytes;
@@ -22,7 +20,6 @@ import '../inspiration/tag_library.dart';
 import '../inspiration/tag_models.dart';
 import '../migrate/web_backup.dart';
 import '../migrate/web_backup_import.dart';
-import '../vibe_library/vibe_cloud_sync.dart';
 import '../vibe_library/vibe_library.dart';
 import 'cloud_backup_job.dart';
 import 'drive_backup.dart';
@@ -32,17 +29,6 @@ import 'drive_vault_sheet.dart';
 import 'local_backup.dart';
 import 'widgets/settings_ui.dart';
 import '../../l10n/l10n.dart';
-
-/// 云端条数与更新时间(unix 秒)。
-typedef _Cloud = ({int count, int updatedAt});
-
-Future<T?> _orNull<T>(Future<T> f) async {
-  try {
-    return await f;
-  } catch (_) {
-    return null;
-  }
-}
 
 /// 备份:灵感库 / Vibe 云端备份与恢复、从文件导入(web 全量备份或灵感库
 /// 分类 JSON)、灵感库按分类导出 JSON(格式与 web tag-manager 一致)。
@@ -56,12 +42,6 @@ class BackupPage extends ConsumerStatefulWidget {
 class _BackupPageState extends ConsumerState<BackupPage> {
   /// 本地文件的导入 / 导出在跑:import | export。云端备份 / 恢复见 [cloudJobProvider]。
   String? _busy;
-
-  /// 云端状态;null 且不在读取中 = 读取失败。
-  _Cloud? _tagCloud;
-  _Cloud? _vibeCloud;
-  bool _tagLoading = true;
-  bool _vibeLoading = true;
 
   /// 云端硬盘最新那份备份的两块;[_driveRead] = 读过且成功。
   ({DriveSection? tags, DriveSection? vibes})? _drive;
@@ -79,8 +59,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   @override
   void initState() {
     super.initState();
-    _loadTagCloud();
-    _loadVibeCloud();
     _loadDrive();
     // 离开页面时跑完的那次:回来时补一句结果
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -99,59 +77,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     );
   }
 
-  Future<void> _loadTagCloud() async {
-    final session = ref.read(botSessionProvider).value;
-    _Cloud? c;
-    if (session != null) {
-      try {
-        final r = await ref
-            .read(backendClientProvider)
-            .getTagBackup(session.sessionId);
-        c = (
-          count: r.counts.values.fold(0, (a, b) => a + b),
-          updatedAt: r.updatedAt,
-        );
-      } catch (_) {}
-    }
-    if (mounted) {
-      setState(() {
-        _tagCloud = c;
-        _tagLoading = false;
-      });
-    }
-  }
-
-  Future<void> _loadVibeCloud() async {
-    final session = ref.read(botSessionProvider).value;
-    _Cloud? c;
-    if (session != null) {
-      try {
-        c = await ref
-            .read(backendClientProvider)
-            .getUserVibesState(session.sessionId);
-      } catch (_) {}
-    }
-    if (mounted) {
-      setState(() {
-        _vibeCloud = c;
-        _vibeLoading = false;
-      });
-    }
-  }
-
-  /// 已授权时返回会话 id;未授权提示一句返回 null。
-  String? _sessionOrHint() {
-    final session = ref.read(botSessionProvider).value;
-    if (session == null) {
-      hintSnack(
-        context,
-        context.l10n.notAvailableYet,
-        icon: Icons.cloud_off_outlined,
-      );
-    }
-    return session?.sessionId;
-  }
-
   bool get _idle => _busy == null && !ref.read(cloudJobProvider).busy;
 
   void _tick(String label, int done, int total) {
@@ -162,147 +87,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   void _tickTag(String label, int done, int total) {
     if (total > 0) return _tick(label, done, total);
     if (mounted) setState(() => _progress = '$label…');
-  }
-
-  // ---- 云端 ----
-
-  /// 选好内容交给 [cloudJobProvider] 跑:离开页面、切到后台照常进行。
-  Future<void> _cloudBackup() async {
-    if (!_idle) return;
-    final sid = _sessionOrHint();
-    if (sid == null) return;
-    final tagN = ref.read(tagLibraryProvider).value?.entries.length ?? 0;
-    final vibeList = ref.read(vibeLibraryProvider).value ?? const [];
-    if (tagN == 0 && vibeList.isEmpty) {
-      hintSnack(context, '本地没有可备份的内容', icon: Icons.info_outline);
-      return;
-    }
-    final picBytes = await ref.read(tagCloudBackupProvider).localPreviewBytes();
-    if (!mounted) return;
-    final vibeBytes = vibeList
-        .where((e) => e.needsPush)
-        .fold(0, (a, e) => a + e.sizeBytes);
-    final over = picBytes > kPreviewQuotaBytes;
-    final tagCloudN = _tagCloud?.count ?? 0;
-    final picked = await showImportPicker(
-      context,
-      title: '选择要备份的内容',
-      confirmLabel: '备份',
-      mergeHint: false,
-      options: [
-        ImportOption(
-          key: 'tag',
-          label: '灵感库',
-          detail: '$tagN 条',
-          size: picBytes > 0 ? '预览 ${fmtBytes(picBytes)}' : null,
-          enabled: tagN > 0 && !over,
-          note: !over && tagCloudN > 0 ? '覆盖云端现有 $tagCloudN 条' : null,
-          warning: over ? '超过 ${fmtBytes(kPreviewQuotaBytes)} 上限' : null,
-        ),
-        ImportOption(
-          key: 'vibe',
-          label: 'Vibe',
-          detail: '${vibeList.length} 条',
-          size: vibeBytes > 0 ? '要上传 ${fmtBytes(vibeBytes)}' : '无改动',
-          enabled: vibeList.isNotEmpty,
-        ),
-      ],
-    );
-    if (picked == null || picked.isEmpty || !mounted) return;
-    unawaited(
-      ref
-          .read(cloudJobProvider.notifier)
-          .backup(
-            sid,
-            inspiration: picked.contains('tag'),
-            vibes: picked.contains('vibe'),
-          ),
-    );
-  }
-
-  Future<void> _cloudRestore() async {
-    if (!_idle) return;
-    final sid = _sessionOrHint();
-    if (sid == null) return;
-    setState(() {
-      _busy = 'restore-check';
-      _progress = '比对中…';
-    });
-    final client = ref.read(backendClientProvider);
-    final (tag, vibe) = await (
-      _orNull(client.getTagBackup(sid)),
-      _orNull(ref.read(vibeCloudSyncProvider).previewRestore()),
-    ).wait;
-    if (!mounted) return;
-    setState(() {
-      _busy = null;
-      _progress = '';
-    });
-
-    var tagN = 0;
-    for (final v in [
-      ...?tag?.categories.values,
-      ...?(tag?.custom?['items'] as Map?)?.values,
-    ]) {
-      if (v is List) tagN += v.length;
-    }
-    final tagOver = tag == null
-        ? 0
-        : ref
-              .read(tagLibraryProvider.notifier)
-              .previewMerge(tag.categories, custom: tag.custom)
-              .overwrite;
-    final vibeN = vibe == null
-        ? 0
-        : vibe.willAdd.length + vibe.willOverwrite.length;
-    if (tagN == 0 && vibeN == 0) {
-      hintSnack(
-        context,
-        tag == null || vibe == null ? '读取云端失败' : '没有需要恢复的内容',
-        icon: Icons.cloud_off_outlined,
-      );
-      return;
-    }
-    final picked = await showImportPicker(
-      context,
-      title: '选择要恢复的内容',
-      confirmLabel: '恢复',
-      options: [
-        ImportOption(
-          key: 'tag',
-          label: '灵感库',
-          detail: tag == null ? '读取失败' : (tagN > 0 ? '$tagN 条' : '暂无备份'),
-          enabled: tagN > 0,
-          conflict: tagOver,
-        ),
-        ImportOption(
-          key: 'vibe',
-          label: 'Vibe',
-          detail: vibe == null ? '读取失败' : (vibeN > 0 ? '$vibeN 条' : '已一致'),
-          enabled: vibeN > 0,
-          conflict: vibe?.willOverwrite.length ?? 0,
-        ),
-      ],
-    );
-    if (picked == null || picked.isEmpty || !mounted) return;
-    unawaited(
-      ref
-          .read(cloudJobProvider.notifier)
-          .restore(
-            sid,
-            inspiration: picked.contains('tag') && tag != null
-                ? (
-                    categories: tag.categories,
-                    custom: tag.custom,
-                    pools: tag.pools,
-                    codexFavorites: tag.codexFavorites,
-                  )
-                : null,
-            inspirationCount: tagN,
-            vibes: picked.contains('vibe'),
-            vibeCount: vibeN,
-          ),
-    );
   }
 
   // ---- Google 云端硬盘 ----
@@ -910,15 +694,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     }
   }
 
-  String _cloudStatus(bool authed, bool loading, _Cloud? c) {
-    if (!authed) return context.l10n.notAvailableYet;
-    if (loading) return '读取中…';
-    if (c == null) return '读取失败';
-    if (c.updatedAt <= 0) return '暂无备份';
-    final t = DateTime.fromMillisecondsSinceEpoch(c.updatedAt * 1000);
-    return '${c.count} 条 · ${_when(t, context.l10n)}';
-  }
-
   /// 云端硬盘里某一块的条数与时间。
   String _driveStatus(DriveSection? s) {
     final l = context.l10n;
@@ -955,18 +730,12 @@ class _BackupPageState extends ConsumerState<BackupPage> {
 
   @override
   Widget build(BuildContext context) {
-    final authed = ref.watch(botSessionProvider).value != null;
     final job = ref.watch(cloudJobProvider);
     final driveEmail = ref.watch(googleDriveAuthProvider);
     ref.listen(cloudJobProvider, (prev, next) {
       if (prev?.busy != true || next.busy) return;
       _showJobResult(next);
-      if (prev!.kind!.startsWith('drive')) {
-        _loadDrive();
-      } else {
-        _loadTagCloud();
-        _loadVibeCloud();
-      }
+      _loadDrive();
     });
     final idle = _busy == null && !job.busy;
     return Scaffold(
@@ -974,36 +743,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
         children: [
-          if (authed) ...[
-            SettingsLabel(context.l10n.cloudBackup),
-            SettingsCard(
-              children: [
-                SettingsRow(
-                  icon: Icons.lightbulb_outline,
-                  title: context.l10n.inspirationLibrary,
-                  value: _cloudStatus(authed, _tagLoading, _tagCloud),
-                ),
-                SettingsRow(
-                  icon: Icons.palette_outlined,
-                  title: 'Vibe',
-                  value: _cloudStatus(authed, _vibeLoading, _vibeCloud),
-                ),
-                SettingsRow(
-                  icon: Icons.cloud_upload_outlined,
-                  title: context.l10n.backupToCloud,
-                  value: _jobValue(job, 'backup'),
-                  onTap: idle ? _cloudBackup : null,
-                ),
-                SettingsRow(
-                  icon: Icons.cloud_download_outlined,
-                  title: context.l10n.restoreFromCloud,
-                  value: _jobValue(job, 'restore'),
-                  onTap: idle ? _cloudRestore : null,
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-          ],
           if (supportsGoogleDriveBackup) ...[
             SettingsLabel(context.l10n.googleDrive),
             SettingsCard(

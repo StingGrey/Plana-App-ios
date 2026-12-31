@@ -284,7 +284,7 @@ class ProposalService {
   }
 
   /// 这条提议**如果拿去生成**会发出什么 —— 不改任何状态。
-  /// 采样 / Vibe / LoRA 沿用创作页;尺寸 AI 定了就用它的(收费档要授权过)。
+  /// 采样 / Vibe 沿用创作页;尺寸 AI 定了就用它的(收费档要授权过)。
   GenerateState sendState(DrawProposal r) => sendStateOf(r)!;
 
   /// 计算把 [r] 导入目标画布时是否会因模型上限截断角色。

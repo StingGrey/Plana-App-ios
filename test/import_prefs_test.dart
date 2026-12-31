@@ -11,15 +11,12 @@ void main() {
     // 区级「这类要不要导」默认全开 = 改动前的行为(角色/Vibe/LoRA 都预勾满)
     expect(p.charImport, isTrue);
     expect(p.vibeImport, isTrue);
-    expect(p.loraImport, isTrue);
     expect(p.charAppend, isFalse); // 完全覆盖
     expect(p.vibeAppend, isFalse);
-    expect(p.loraAppend, isFalse);
     expect(p.useSeed, isFalse); // 默认不导入种子
     expect(p.charExpanded, isTrue);
     expect(p.vibeExpanded, isTrue);
     expect(p.settingsExpanded, isTrue);
-    expect(p.loraExpanded, isTrue);
     // 参数项:空表 + 面板侧的 `?? true` = 全勾上,与改动前 e.set(supported) 一致
     expect(p.settings, isEmpty);
     expect(p.settings['Steps'] ?? true, isTrue);
@@ -30,10 +27,8 @@ void main() {
       presetImport: false,
       charImport: false,
       vibeImport: false,
-      loraImport: false,
       charAppend: true,
       vibeAppend: true,
-      loraAppend: true,
       useSeed: true,
       settings: {'Steps': false, 'CFG': true},
       charExpanded: false,
@@ -45,16 +40,13 @@ void main() {
     expect(back.presetImport, isFalse);
     expect(back.charImport, isFalse);
     expect(back.vibeImport, isFalse);
-    expect(back.loraImport, isFalse);
     expect(back.charAppend, isTrue);
     expect(back.vibeAppend, isTrue);
-    expect(back.loraAppend, isTrue);
     expect(back.useSeed, isTrue);
     expect(back.settings, {'Steps': false, 'CFG': true});
     expect(back.charExpanded, isFalse);
     expect(back.vibeExpanded, isTrue);
     expect(back.settingsExpanded, isFalse);
-    expect(back.loraExpanded, isTrue);
   });
 
   test('坏字段逐项退默认,不因为一个坏值丢掉整份偏好', () {
@@ -76,7 +68,6 @@ void main() {
     final p = ImportPrefs.fromJson({'presetImport': false, 'charAppend': true});
     expect(p.charImport, isTrue);
     expect(p.vibeImport, isTrue);
-    expect(p.loraImport, isTrue);
     expect(p.presetImport, isFalse, reason: '同一份里已有的键照常读出来');
   });
 

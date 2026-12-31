@@ -11,18 +11,20 @@ void main() {
   group('normalizeArtistModels', () {
     test('丢空串、去重', () {
       expect(
-        normalizeArtistModels(['v5-full', '', '  ', 'v5-full', 'krea-raw']),
-        ['v5-full', 'krea-raw'],
+        normalizeArtistModels(['v5-full', '', '  ', 'v5-full', 'v4-full']),
+        ['v5-full', 'v4-full'],
       );
       expect(normalizeArtistModels(null), isEmpty);
       expect(normalizeArtistModels([]), isEmpty);
     });
 
     test('按目录顺序排,未知 id 排到末尾且保序', () {
-      expect(
-        normalizeArtistModels(['krea-raw', '未来的模型', 'v5-full', '另一个未来的']),
-        ['v5-full', 'krea-raw', '未来的模型', '另一个未来的'],
-      );
+      expect(normalizeArtistModels(['v4-full', '未来的模型', 'v5-full', '另一个未来的']), [
+        'v5-full',
+        'v4-full',
+        '未来的模型',
+        '另一个未来的',
+      ]);
     });
 
     // 目录里没有的 id 可能来自更新的客户端,也可能是下线的模型。
@@ -43,10 +45,9 @@ void main() {
     });
 
     test('跨档按目录顺序列出', () {
-      expect(artistModelGroups(['krea-raw', 'v4-full', 'v5-full']), [
+      expect(artistModelGroups(['v4-curated-preview', 'v4-full', 'v5-full']), [
         ArtistModelGroup.naiV5,
         ArtistModelGroup.naiV4,
-        ArtistModelGroup.krea,
       ]);
     });
 
@@ -88,9 +89,9 @@ void main() {
         id: 'a1',
         category: TagCategory.artist,
         name: 'A1',
-        models: ['v5-full', 'krea-raw'],
+        models: ['v5-full', 'v4-full'],
       );
-      expect(TagEntry.fromJson(e.toJson())!.models, ['v5-full', 'krea-raw']);
+      expect(TagEntry.fromJson(e.toJson())!.models, ['v5-full', 'v4-full']);
     });
 
     test('老数据没有这个键 → 通用', () {

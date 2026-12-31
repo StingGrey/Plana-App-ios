@@ -100,6 +100,12 @@ abstract class AppLocalizations {
     Locale('zh'),
   ];
 
+  /// No description provided for @chooseNaiModel.
+  ///
+  /// In zh, this message translates to:
+  /// **'此模型已停用，请先选择 NovelAI 模型。'**
+  String get chooseNaiModel;
+
   /// No description provided for @language.
   ///
   /// In zh, this message translates to:
@@ -279,12 +285,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'采样器 Sampler'**
   String get paramSampler;
-
-  /// No description provided for @paramScheduler.
-  ///
-  /// In zh, this message translates to:
-  /// **'调度器 Scheduler'**
-  String get paramScheduler;
 
   /// No description provided for @paramNoiseSchedule.
   ///
@@ -801,12 +801,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'{model} 不支持「{param}」'**
   String paramUnsupported(String model, String param);
-
-  /// No description provided for @batchLockedHires.
-  ///
-  /// In zh, this message translates to:
-  /// **'重绘放大开着时只能出 1 张:二段采样要按放大后的尺寸再跑一遍,显存吃不下一批。'**
-  String get batchLockedHires;
 
   /// No description provided for @refDisable.
   ///
@@ -1942,12 +1936,6 @@ abstract class AppLocalizations {
   /// **'NAI 5 额度'**
   String get nai5Quota;
 
-  /// No description provided for @nai5QuotaAccounts.
-  ///
-  /// In zh, this message translates to:
-  /// **'NAI 5 额度 · {n} 号'**
-  String nai5QuotaAccounts(int n);
-
   /// No description provided for @notProvided.
   ///
   /// In zh, this message translates to:
@@ -1995,18 +1983,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'约 {n} 天'**
   String aboutDays(String n);
-
-  /// No description provided for @switchedToModel.
-  ///
-  /// In zh, this message translates to:
-  /// **'已切换到 {model} 模型'**
-  String switchedToModel(String model);
-
-  /// No description provided for @moduleOfProvider.
-  ///
-  /// In zh, this message translates to:
-  /// **'「{module}」是 {provider} 的功能'**
-  String moduleOfProvider(String module, String provider);
 
   /// No description provided for @moduleHidden.
   ///
@@ -2127,30 +2103,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'{source} 图片在本机没有对应的模型,只能导入提示词。'**
   String promptOnlyUnknown(String source);
-
-  /// No description provided for @partialCrossModel.
-  ///
-  /// In zh, this message translates to:
-  /// **'这张图用的是 {other} 的模型,当前为 {current},仅能导入部分参数'**
-  String partialCrossModel(String other, String current);
-
-  /// No description provided for @partialUnknown.
-  ///
-  /// In zh, this message translates to:
-  /// **'这张图用的模型本机没有,仅能导入部分参数'**
-  String get partialUnknown;
-
-  /// No description provided for @foreignModel.
-  ///
-  /// In zh, this message translates to:
-  /// **'这张图用的是 {other} 的模型'**
-  String foreignModel(String other);
-
-  /// No description provided for @notLocalModel.
-  ///
-  /// In zh, this message translates to:
-  /// **'不是本机支持的模型'**
-  String get notLocalModel;
 
   /// No description provided for @presetNeedPrompt.
   ///
@@ -3304,12 +3256,6 @@ abstract class AppLocalizations {
   /// **'已在生成面板中'**
   String get alreadyInGenerate;
 
-  /// No description provided for @notAvailableYet.
-  ///
-  /// In zh, this message translates to:
-  /// **'暂未开放'**
-  String get notAvailableYet;
-
   /// No description provided for @vibeManager.
   ///
   /// In zh, this message translates to:
@@ -3333,18 +3279,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'搜索名称或标签…'**
   String get searchNameOrTag;
-
-  /// No description provided for @localCount.
-  ///
-  /// In zh, this message translates to:
-  /// **'本地 · {n}'**
-  String localCount(int n);
-
-  /// No description provided for @publicLibrary.
-  ///
-  /// In zh, this message translates to:
-  /// **'公共库'**
-  String get publicLibrary;
 
   /// No description provided for @all.
   ///
@@ -3376,12 +3310,6 @@ abstract class AppLocalizations {
   /// **'点击右上角 + 导入'**
   String get tapPlusToImport;
 
-  /// No description provided for @publicVibeUnavailable.
-  ///
-  /// In zh, this message translates to:
-  /// **'公共 Vibe 库暂未开放'**
-  String get publicVibeUnavailable;
-
   /// No description provided for @bundle.
   ///
   /// In zh, this message translates to:
@@ -3411,12 +3339,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'编辑标签'**
   String get editTags;
-
-  /// No description provided for @publishToPublic.
-  ///
-  /// In zh, this message translates to:
-  /// **'发布到公共'**
-  String get publishToPublic;
 
   /// No description provided for @export.
   ///
@@ -4015,7 +3937,7 @@ abstract class AppLocalizations {
   /// No description provided for @accountAccessSub.
   ///
   /// In zh, this message translates to:
-  /// **'Token 与 Bot 授权'**
+  /// **'NovelAI 令牌与第三方接口'**
   String get accountAccessSub;
 
   /// No description provided for @stats.
@@ -4027,7 +3949,7 @@ abstract class AppLocalizations {
   /// No description provided for @statsSub.
   ///
   /// In zh, this message translates to:
-  /// **'用量 · 钱包 · 全平台统计'**
+  /// **'本机用量与图库统计'**
   String get statsSub;
 
   /// No description provided for @promptPresetsSub.
@@ -4990,36 +4912,6 @@ abstract class AppLocalizations {
   /// **'已保存'**
   String get statusSaved;
 
-  /// No description provided for @genMethod.
-  ///
-  /// In zh, this message translates to:
-  /// **'生成方式'**
-  String get genMethod;
-
-  /// No description provided for @directToken.
-  ///
-  /// In zh, this message translates to:
-  /// **'API Token'**
-  String get directToken;
-
-  /// No description provided for @useBotAccount.
-  ///
-  /// In zh, this message translates to:
-  /// **'使用 Bot 账户'**
-  String get useBotAccount;
-
-  /// No description provided for @tokenMissing.
-  ///
-  /// In zh, this message translates to:
-  /// **'尚未保存 Token,当前无法生成'**
-  String get tokenMissing;
-
-  /// No description provided for @useOwnAccount.
-  ///
-  /// In zh, this message translates to:
-  /// **'使用你的 NovelAI 账户生成图片'**
-  String get useOwnAccount;
-
   /// No description provided for @notSubscribed.
   ///
   /// In zh, this message translates to:
@@ -5445,24 +5337,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'出图 / 队列 / 循环结束时提醒一次'**
   String get channelDoneDesc;
-
-  /// No description provided for @cloudBackup.
-  ///
-  /// In zh, this message translates to:
-  /// **'Plana 云端'**
-  String get cloudBackup;
-
-  /// No description provided for @backupToCloud.
-  ///
-  /// In zh, this message translates to:
-  /// **'备份到 Plana 云端'**
-  String get backupToCloud;
-
-  /// No description provided for @restoreFromCloud.
-  ///
-  /// In zh, this message translates to:
-  /// **'从 Plana 云端恢复'**
-  String get restoreFromCloud;
 
   /// No description provided for @selectBackupFile.
   ///
@@ -5935,7 +5809,7 @@ abstract class AppLocalizations {
   /// No description provided for @helpSeedBody.
   ///
   /// In zh, this message translates to:
-  /// **'随机种子，决定初始噪声。\n相同种子 + 相同参数 → 基本一致的画面\n适合微调时锁定构图。\n留空 → 每次随机生成不同结果\n💡 sampler 本身有微小随机性，相同种子也可能存在细微差别\n💡 NAI / Anima / Krea 三者的 seed 互不通用，与外部 Stable Diffusion 也不通用'**
+  /// **'随机种子，决定初始噪声。\n相同种子 + 相同参数 → 基本一致的画面\n适合微调时锁定构图。\n留空 → 每次随机生成不同结果\n💡 sampler 本身有微小随机性，相同种子也可能存在细微差别'**
   String get helpSeedBody;
 
   /// No description provided for @helpCfgRescaleTitle.
@@ -7432,18 +7306,6 @@ abstract class AppLocalizations {
   /// **'换成当前'**
   String get useCurrent;
 
-  /// No description provided for @saveLocal.
-  ///
-  /// In zh, this message translates to:
-  /// **'保存到本地'**
-  String get saveLocal;
-
-  /// No description provided for @saveAndPublish.
-  ///
-  /// In zh, this message translates to:
-  /// **'保存并发布'**
-  String get saveAndPublish;
-
   /// No description provided for @saveChanges.
   ///
   /// In zh, this message translates to:
@@ -7563,12 +7425,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'收藏的{cat}'**
   String savedInCat(String cat);
-
-  /// No description provided for @publicLibUnavailable.
-  ///
-  /// In zh, this message translates to:
-  /// **'公共库暂未开放'**
-  String get publicLibUnavailable;
 
   /// No description provided for @viewPrompt.
   ///
@@ -8086,36 +7942,6 @@ abstract class AppLocalizations {
   /// **'加入角色 ({n})'**
   String addCharsN(int n);
 
-  /// No description provided for @scopeMine.
-  ///
-  /// In zh, this message translates to:
-  /// **'我的'**
-  String get scopeMine;
-
-  /// No description provided for @scopeMineN.
-  ///
-  /// In zh, this message translates to:
-  /// **'我的 · {n}'**
-  String scopeMineN(int n);
-
-  /// No description provided for @scopePublicShortN.
-  ///
-  /// In zh, this message translates to:
-  /// **'公共 {n}'**
-  String scopePublicShortN(int n);
-
-  /// No description provided for @scopePublicShort.
-  ///
-  /// In zh, this message translates to:
-  /// **'公共'**
-  String get scopePublicShort;
-
-  /// No description provided for @scopePublicN.
-  ///
-  /// In zh, this message translates to:
-  /// **'公共库 · {n}'**
-  String scopePublicN(int n);
-
   /// No description provided for @manageTagPool.
   ///
   /// In zh, this message translates to:
@@ -8355,24 +8181,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'今天 {h}:00'**
   String todayHour(String h);
-
-  /// No description provided for @dataSource.
-  ///
-  /// In zh, this message translates to:
-  /// **'数据源'**
-  String get dataSource;
-
-  /// No description provided for @directKey.
-  ///
-  /// In zh, this message translates to:
-  /// **'直连 Key'**
-  String get directKey;
-
-  /// No description provided for @botAuth.
-  ///
-  /// In zh, this message translates to:
-  /// **'Bot 授权'**
-  String get botAuth;
 
   /// No description provided for @rangeToday.
   ///
@@ -8692,18 +8500,6 @@ abstract class AppLocalizations {
   /// **'清空分区'**
   String get importClearSections;
 
-  /// No description provided for @assistantNoModal.
-  ///
-  /// In zh, this message translates to:
-  /// **'AI 助手暂不支持 Anima / Krea,去创作页换成 NAI 再来'**
-  String get assistantNoModal;
-
-  /// No description provided for @builtinModelUnavailable.
-  ///
-  /// In zh, this message translates to:
-  /// **'内置模型暂未开放,先在顶部选一个自定义接口'**
-  String get builtinModelUnavailable;
-
   /// No description provided for @thinking.
   ///
   /// In zh, this message translates to:
@@ -8977,7 +8773,7 @@ abstract class AppLocalizations {
   /// No description provided for @assistantModelUnsupportedBody.
   ///
   /// In zh, this message translates to:
-  /// **'Anima 与 Krea 的提示词体系和 NAI 是两套。\n去创作页换成 NAI 4.5 或 5 再来。'**
+  /// **'请在创作页切换到支持的 NovelAI 模型。'**
   String get assistantModelUnsupportedBody;
 
   /// No description provided for @goChangeModel.
@@ -8989,14 +8785,14 @@ abstract class AppLocalizations {
   /// No description provided for @pickEndpointFirst.
   ///
   /// In zh, this message translates to:
-  /// **'还没有可用的模型'**
+  /// **'请先选择模型接口'**
   String get pickEndpointFirst;
 
-  /// No description provided for @builtinUnavailableBody.
+  /// No description provided for @endpointSetupHint.
   ///
   /// In zh, this message translates to:
-  /// **'先添加一个自己的模型接口'**
-  String get builtinUnavailableBody;
+  /// **'添加或选择自己的接口后，就可以使用 AI 助手。'**
+  String get endpointSetupHint;
 
   /// No description provided for @selectEndpoint.
   ///
@@ -9639,18 +9435,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'对话模式'**
   String get chatMode;
-
-  /// No description provided for @planaBackend.
-  ///
-  /// In zh, this message translates to:
-  /// **'Plana Bot'**
-  String get planaBackend;
-
-  /// No description provided for @freeModels.
-  ///
-  /// In zh, this message translates to:
-  /// **'免费模型'**
-  String get freeModels;
 
   /// No description provided for @incompleteTapToFix.
   ///
@@ -11038,12 +10822,6 @@ abstract class AppLocalizations {
   /// **'上期无记录'**
   String get stPrevNone;
 
-  /// No description provided for @stPointsSpent.
-  ///
-  /// In zh, this message translates to:
-  /// **'点数消耗'**
-  String get stPointsSpent;
-
   /// No description provided for @stUnitPts.
   ///
   /// In zh, this message translates to:
@@ -11169,12 +10947,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'图生图 / 重绘 {p}%'**
   String stImg2imgShare(String p);
-
-  /// No description provided for @stCharRefShare.
-  ///
-  /// In zh, this message translates to:
-  /// **'角色参考 {p}%'**
-  String stCharRefShare(String p);
 
   /// No description provided for @stHours.
   ///
@@ -11782,29 +11554,11 @@ abstract class AppLocalizations {
   /// **'没有匹配的模型'**
   String get noMatchingModels;
 
-  /// No description provided for @modelDegraded.
-  ///
-  /// In zh, this message translates to:
-  /// **'不稳'**
-  String get modelDegraded;
-
-  /// No description provided for @modelDown.
-  ///
-  /// In zh, this message translates to:
-  /// **'不可用'**
-  String get modelDown;
-
   /// No description provided for @editEndpoint.
   ///
   /// In zh, this message translates to:
   /// **'编辑接口'**
   String get editEndpoint;
-
-  /// No description provided for @recommendedBadge.
-  ///
-  /// In zh, this message translates to:
-  /// **'推荐'**
-  String get recommendedBadge;
 
   /// No description provided for @vertexAuthField.
   ///

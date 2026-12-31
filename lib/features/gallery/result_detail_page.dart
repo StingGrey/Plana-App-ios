@@ -196,13 +196,6 @@ class _ResultDetailPageState extends ConsumerState<ResultDetailPage> {
         style: context.texts.labelSmall!.copyWith(color: scheme.outline),
       ),
     ],
-    if (input != null && input.loras.isNotEmpty) ...[
-      const SizedBox(height: 18),
-      _resourceSection('LoRA (${input.loras.length})', [
-        for (final lora in input.loras)
-          '${lora.displayName} · ${lora.weight.toStringAsFixed(2)}',
-      ], scheme),
-    ],
     if (input != null && input.vibes.isNotEmpty) ...[
       const SizedBox(height: 14),
       _resourceSection('Vibe Transfer (${input.vibes.length})', [

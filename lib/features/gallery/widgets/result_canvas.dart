@@ -198,7 +198,7 @@ class ProgressPill extends StatelessWidget {
   /// 收尾)→ 阶段文案,没有文案才退回「准备中」/「收尾中」。
   ///
   /// ⚠ 判据是 [GenStatus.sampling] 而不是「进度条有没有值」:准备阶段现在也
-  /// 能借「拉 LoRA」的百分比画出条来,按有没有值判会在那几分钟里显示「0/0」。
+  /// 能借模型下载的百分比画出条来,按有没有值判会在那几分钟里显示「0/0」。
   static String _label(GenStatus status) {
     if (status.sampling && status.step < status.total) {
       return '${status.step}/${status.total}';
@@ -260,7 +260,7 @@ class ProgressPill extends StatelessWidget {
             // `36/36` 已经没有信息量了 —— 有阶段文案就换成文案,否则用户
             // 盯着一条满进度条不知道还在等什么。
             _label(status),
-            // ⚠ 这行**会出现中文**(「加载模型」「取图中」「准备 LoRA」),
+            // ⚠ 这行**会出现中文**(「加载模型」「取图中」「正在下载」),
             // 所以不能走 mono():等宽字体里没有中文字,中文会掉到系统的 CJK
             // 回退上,和同一行里的等宽拉丁字母长得不像一家。
             // 最初这里只有纯数字,等宽没问题;接了阶段文案之后就不行了。
@@ -628,15 +628,11 @@ class _ActionRailState extends ConsumerState<_ActionRail> {
   /// 面板去创作页改完步数切回来,价格和实际发送都还停在旧值。
   Future<void> _inpaint(BuildContext context, WidgetRef ref) async {
     if (_blockWhileInpainting(context, ref)) return;
-    // 模型跟着创作页走,可能正停在 Anima / Krea:那两条 Modal 通道都没有 infill,
+    // 模型跟着创作页走,旧存档中的停用型号不支持重绘,
     // 让人涂完再报错太晚。面板发车前还有一道同样的拦截(期间可以切去换模型)。
     final model = ref.read(generateProvider).params.model;
-    if (isModalModel(model)) {
-      hintSnack(
-        context,
-        context.l10n.inpaintNeedNai(isKreaModel(model) ? 'Krea 2' : 'Anima'),
-        icon: Icons.block,
-      );
+    if (!isNaiModel(model)) {
+      hintSnack(context, context.l10n.inpaintNeedNai(model), icon: Icons.block);
       return;
     }
     final bytes = await _bytesOf(ref);
@@ -669,11 +665,11 @@ class _ActionRailState extends ConsumerState<_ActionRail> {
       ref.read(genModulesProvider).value ?? const GenModuleSettings(),
     );
     final curModel = redrawInput.params.model;
-    final scales = isModalModel(curModel)
+    final scales = !isNaiModel(curModel)
         ? const <EnhanceScale>[]
         : enhanceScaleOptions(w, h, curModel);
     // 不可用时把**原因**一起算出来:看不见的缺席最难查。
-    final redrawWhy = isModalModel(curModel)
+    final redrawWhy = !isNaiModel(curModel)
         ? context.l10n.redrawModelUnsupported(curModel)
         : scales.isEmpty
         ? context.l10n.redrawTooLarge(w, h)

@@ -134,7 +134,7 @@ class _EditorTopBarState extends ConsumerState<EditorTopBar> {
               positive: activePositive,
               except: widget.sectionId,
             ),
-            // 与生成页同一口径:模块不可见(anima 等)时角色整组不计
+            // 与生成页同一口径:模块不可见时角色整组不计
             for (final c in countedChars!)
               activePositive ? c.positive : c.negative,
           ];

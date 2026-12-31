@@ -13,7 +13,7 @@ import 'preset_rule.dart';
 
 const _fileFormat = 'plana-rules';
 
-/// 导入时给工具层留的余量:发出去的是「预设 + 工具层」,整份还得在服务端上限里。
+/// 导入时给工具层留的余量:发出去的是「预设 + 工具层」,整份须满足长度限制。
 const _toolLayerReserveChars = 6000;
 
 /// 规则文件最大输入体积(5 MiB)、YAML 解析最大递归深度与节点预算。

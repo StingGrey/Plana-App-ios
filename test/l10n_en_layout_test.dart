@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:plana_app/core/auth/auth_mode.dart';
 import 'package:plana_app/core/net/anlas_provider.dart';
 import 'package:plana_app/core/net/nai_client.dart';
 import 'package:plana_app/core/store/app_stores.dart';
@@ -23,19 +22,9 @@ import 'package:plana_app/main.dart';
 /// 英文界面的版式回归。测试默认字体每个字母都是一整格宽,英文会被量得比真机
 /// 宽得多;这里换成 Flutter SDK 自带的 Roboto(拿不到就跳过)。
 
-class _TokenMode extends AuthModeNotifier {
-  @override
-  Future<AuthMode?> build() async => AuthMode.token;
-}
-
 class _PrimedSettings extends GenSettingsNotifier {
   @override
   Future<GenSettings> build() async => const GenSettings(notifyPrimed: true);
-}
-
-class _NoMode extends AuthModeNotifier {
-  @override
-  Future<AuthMode?> build() async => null;
 }
 
 class _FreshSettings extends GenSettingsNotifier {
@@ -103,7 +92,6 @@ Future<void> _pumpEnglish(WidgetTester tester, Size size) async {
     ProviderScope(
       overrides: [
         appStoresProvider.overrideWithValue(AppStores.ephemeral()),
-        authModeProvider.overrideWith(_TokenMode.new),
         genSettingsProvider.overrideWith(_PrimedSettings.new),
         anlasProvider.overrideWith(_NoAnlas.new),
       ],
@@ -162,7 +150,6 @@ void main() {
       ProviderScope(
         overrides: [
           appStoresProvider.overrideWithValue(AppStores.ephemeral()),
-          authModeProvider.overrideWith(_NoMode.new),
           genSettingsProvider.overrideWith(_FreshSettings.new),
         ],
         child: const PlanaApp(),

@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/ui/app_modals.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../generate/widgets/common.dart' show confirmDialog, hintSnack;
-import '../public_tags.dart';
 import '../tag_library.dart';
 import '../tag_models.dart';
 import 'prompt_chips.dart';
@@ -40,141 +39,15 @@ Future<bool> confirmDeleteTagEntries(
   List<TagEntry> entries,
 ) {
   if (entries.isEmpty) return Future.value(false);
-  final published = [
-    for (final e in entries)
-      if (e.origin == TagOrigin.created && e.publicId != null) e,
-  ];
-  final favorited = [
-    for (final e in entries)
-      if (e.origin == TagOrigin.favorited) e,
-  ];
-  final localOnly = entries.length - published.length - favorited.length;
-
   final l10n = context.l10n;
   final one = entries.length == 1 ? entries.first : null;
-  final kinds =
-      (published.isNotEmpty ? 1 : 0) +
-      (favorited.isNotEmpty ? 1 : 0) +
-      (localOnly > 0 ? 1 : 0);
-
-  if (one != null) {
-    final String title, message;
-    if (published.isNotEmpty) {
-      title = l10n.deleteEntry;
-      message = '将同时删除「${one.name}」的公共库条目与本地副本，无法恢复。';
-    } else if (favorited.isNotEmpty) {
-      title = '删除收藏';
-      message = '将从「我的」移除「${one.name}」，公共库中仍会保留。';
-    } else {
-      title = l10n.deleteEntry;
-      message = l10n.deleteEntryLocalBody(one.name);
-    }
-    return confirmDialog(
-      context,
-      title: title,
-      message: message,
-      confirmLabel: l10n.delete,
-    );
-  }
-
-  final title = l10n.deleteNItemsQ(entries.length);
-  if (kinds == 1) {
-    final String message;
-    if (published.isNotEmpty) {
-      message = '将同时删除公共库中的条目与本地副本，无法恢复。';
-    } else if (favorited.isNotEmpty) {
-      message = '仅从「我的」移除，公共库中仍会保留。';
-    } else {
-      message = l10n.cantUndo;
-    }
-    return confirmDialog(
-      context,
-      title: title,
-      message: message,
-      confirmLabel: l10n.delete,
-    );
-  }
-
   return confirmDialog(
     context,
-    title: title,
-    body: _DeleteBreakdown(
-      published: published.length,
-      favorited: favorited.length,
-      localOnly: localOnly,
-    ),
+    title: one == null ? l10n.deleteNItemsQ(entries.length) : l10n.deleteEntry,
+    message: one == null ? l10n.cantUndo : l10n.deleteEntryLocalBody(one.name),
     confirmLabel: l10n.delete,
   );
 }
-
-class _DeleteBreakdown extends StatelessWidget {
-  const _DeleteBreakdown({
-    required this.published,
-    required this.favorited,
-    required this.localOnly,
-  });
-
-  final int published;
-  final int favorited;
-  final int localOnly;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = context.scheme;
-    final texts = context.texts;
-    final rows = <(String title, String detail, Color dot)>[
-      if (published > 0)
-        ('已发布 · $published 项', '同时从公共库与本地删除，无法恢复', scheme.error),
-      if (localOnly > 0)
-        ('本地 · $localOnly 项', '删除后无法恢复', scheme.onSurfaceVariant),
-      if (favorited > 0)
-        ('收藏 · $favorited 项', '仅从「我的」移除，公共库中仍会保留', scheme.onSurfaceVariant),
-    ];
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (var i = 0; i < rows.length; i++) ...[
-          if (i > 0) const SizedBox(height: 10),
-          Row(
-            children: [
-              Container(
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  color: rows[i].$3,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  rows[i].$1,
-                  style: texts.bodyMedium!.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: scheme.onSurface,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          Padding(
-            padding: const EdgeInsets.only(left: 14, top: 2),
-            child: Text(
-              rows[i].$2,
-              style: texts.bodySmall!.copyWith(
-                color: scheme.onSurfaceVariant,
-                height: 1.4,
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-// ---- 详情 ----
 
 Future<void> showTagDetailSheet(BuildContext context, TagEntry e) =>
     _sheet(context, _DetailSheet(e));
@@ -189,10 +62,7 @@ class _DetailSheet extends ConsumerWidget {
     final scheme = context.scheme;
     // 作者:查得到昵称就显示昵称,查不到显示那串 QQ 号(目录没加载出来时同理)。
     final author = e.createdBy?.trim();
-    final authorLabel = author == null || author.isEmpty
-        ? null
-        : (ref.watch(tagAuthorNamesProvider).value ?? const {})[author] ??
-              author;
+    final authorLabel = author == null || author.isEmpty ? null : author;
     // 定高封顶:正文(分类标签 + 正负向芯片)在内部滚,标题与「复制」常驻
     // 两端 —— 长词条不再把按钮顶出屏幕、整张弹层跟着无限拉长(法典详情同款)。
     return SafeArea(

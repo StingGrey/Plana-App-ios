@@ -28,7 +28,7 @@ void main() {
     expect(tagCategoryDef(TagCategory.artist).webId, 'artist-style');
     expect(tagCategoryByWebId('artist-style'), TagCategory.artist);
     expect(tagCategoryDef(TagCategory.character).maxSelectable, 6);
-    expect(tagCategoryDef(TagCategory.scene).hasPublic, isFalse);
+    expect(tagCategoryDef(TagCategory.scene).supportsFilters, isFalse);
     expect(tagCategoryDef(TagCategory.scene).maxSelectable, 20);
   });
 

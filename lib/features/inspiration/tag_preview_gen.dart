@@ -1,21 +1,14 @@
 import 'dart:async' show unawaited;
-import 'dart:math';
+
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/auth/auth_mode.dart';
-import '../../core/auth/bot_session_store.dart';
 import '../../core/net/anlas_provider.dart';
-import '../../core/net/backend_client.dart';
-import '../../core/net/backend_config.dart';
-import '../../core/net/bot_socket.dart';
-import '../../core/net/bot_stream.dart';
 import '../../core/net/nai_client.dart';
 import '../../core/net/nai_gate.dart';
 import '../../core/store/app_stores.dart';
 import '../../core/store/gen_settings.dart';
-import '../generate/bot_request.dart';
 import '../generate/cost.dart';
 import '../generate/models.dart';
 import '../generate/nai_request.dart';
@@ -26,7 +19,7 @@ import '../../l10n/l10n.dart';
 /// 编辑器预览图生成:参数与提示词模板逐字对齐 web(useOCManager
 /// generatePreviewBase64 / useArtistManager buildPreviewPrompts)。
 /// GenParams 默认值即 web 预览参数(4.5 Full · 28 步 · CFG5 · Euler A ·
-/// karras),仅覆盖宽高与正负向;按接入方式走直连流式或 bot 任务。
+/// karras),仅覆盖宽高与正负向;使用当前接口生成。
 
 const _kCommonPositive =
     'best quality, amazing quality, very aesthetic, absurdres, very aesthetic, '
@@ -109,40 +102,6 @@ Future<Uint8List> generateTagPreview(
   );
 
   final anlasNotifier = ref.read(anlasProvider.notifier);
-
-  if (ref.read(authModeProvider).value == AuthMode.bot) {
-    final session = ref.read(botSessionProvider).value;
-    if (session == null) throw BackendException('暂未开放');
-    final base = await ref.read(backendBaseProvider.future);
-    if (base.isEmpty) throw BackendException('未配置后端地址');
-    BotSocket.instance.warm(base, session.sessionId);
-    final client = ref.read(backendClientProvider);
-    final params = buildBotParams(
-      s,
-      seed: Random().nextInt(1 << 31),
-      presetId: 'none',
-    );
-    final sub = await client.botGenerate(
-      sessionId: session.sessionId,
-      params: params,
-    );
-    if (!sub.success || sub.taskId == null) {
-      throw BackendException(sub.message.isEmpty ? '任务提交失败' : sub.message);
-    }
-    // 预览恒是单张:上面那份 params 是现搭的(`const GenParams()`),
-    // batchCount 就是默认的 1,不会继承创作页里选的张数。
-    final out = await streamBotTask(
-      baseUrl: base,
-      sessionId: session.sessionId,
-      taskId: sub.taskId!,
-      client: client,
-      onProgress: (step, total, _, _) => onStep?.call(step, total),
-    );
-    try {
-      unawaited(anlasNotifier.refresh().catchError((_) {}));
-    } catch (_) {}
-    return out.first;
-  }
 
   KeyLedgerStore? ledger;
   try {

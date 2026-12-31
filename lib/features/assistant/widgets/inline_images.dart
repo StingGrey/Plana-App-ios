@@ -675,7 +675,7 @@ class _Running extends ConsumerWidget {
                 fit: StackFit.expand,
                 children: [
                   _Bitmap(bytes: lastBytes, size: size),
-                  // 有准备进度(如拉 LoRA)时底图仍是上一张结果,轻压暗与新图区隔
+                  // 有准备进度(如下载模型)时底图仍是上一张结果,轻压暗与新图区隔
                   if (progress != null)
                     ColoredBox(color: Colors.black.withValues(alpha: .25)),
                 ],

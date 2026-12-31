@@ -253,13 +253,7 @@ Uint8List? _thumbJpgIfOpaque((TransferableTypedData, int, int) arg) {
   return Uint8List.fromList(img.encodeJpg(image, quality: 88));
 }
 
-/// Krea 风格参考预处理,复刻 web `applyKreaStyleRefFile`:长边缩到
-/// [maxDim] 以内(不放大、不裁切、不加黑边)→ 合白底 → JPEG。
-///
-/// 与角色参考(CR)那套刻意不同:服务端的 FluxKontextImageScale 会自己把参考图
-/// 缩到 ~1024² 的像素预算,填黑边只会让黑色也进参考;JPEG 而不是 PNG 是因为
-/// 最多三张一起进请求体,PNG 能把一次生成的载荷撑到十几 MB。
-///
+/// 为助手附图调整长边、校正方向并铺白底后编码为 JPEG。
 /// 跑在后台 isolate(解码 + 重采样 + 编码对主线程来说太重,会掉帧)。
 Future<Uint8List> styleRefResizeJpg(
   Uint8List src, {
@@ -297,29 +291,6 @@ Uint8List _styleRefResizeJpg((Uint8List, int, int) arg) {
   final ar = math.max(width, 1) / math.max(height, 1);
   if (ar >= 0.8 && ar <= 1.25) return (w: 1472, h: 1472);
   return width > height ? (w: 1536, h: 1024) : (w: 1024, h: 1536);
-}
-
-/// 交给后端缩放角色参考图时的原图最大像素预算(避免超大分辨率占用后端解码内存)。
-const kRawCharRefMaxPixels = 4096 * 4096;
-
-/// 高压缩原图(如 JPEG/WebP)的体积阈值:不高于此值且像素在预算内时直发原图,
-/// 避免本地重编码成 1MP–2MP 无损 PNG 反而变大。
-const kRawCharRefSmallBytes = 512 * 1024;
-
-/// 后端支持角色参考缩放(`char_ref_fit`)时,判断是否应跳过本地缩放直接发原图。
-bool shouldPreferRawCharRef({
-  required int srcW,
-  required int srcH,
-  required int srcBytes,
-  required bool useBucket,
-}) {
-  if (srcW <= 0 || srcH <= 0) return false;
-  final pixels = srcW * srcH;
-  if (pixels > kRawCharRefMaxPixels) return false;
-  final target = useBucket
-      ? pickV5CrBucket(srcW, srcH)
-      : cr45CanvasSize(srcW, srcH);
-  return pixels <= target.w * target.h || srcBytes <= kRawCharRefSmallBytes;
 }
 
 /// 角色参考(CR)预处理,复刻 web `processCRImage`:按宽高比选目标画布,

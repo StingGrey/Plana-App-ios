@@ -4,13 +4,7 @@ import 'prompt_sections.dart' show flattenSectionsValues;
 /// 画布名的长度上限(改名框与「· 副本」后缀共用)。
 const kCanvasNameMax = 32;
 
-/// 一张画布 = 画面用到的全部内容:正负提示词(连同编辑器草稿)、角色(连同
-/// 定位开关)、提示词预设、Vibe、角色参考、Krea 风格参考、LoRA、图生图底图与
-/// 重绘,以及模型、尺寸、种子、采样参数和重绘放大(见 [CanvasSampling])。
-///
-/// 全局一份的只剩张数、循环档、面板开合和点数。
-/// 写这些内容的地方大多是同步的;会跨过切画布的异步流程各自收口:提示词按
-/// 画布 id 回写,LoRA 下载在所有画布里找占位条转正,选图加参考图时切走了就作废。
+/// 画布保存提示词、角色、预设、参考图、图生图、重绘和采样设置。
 class CanvasPrompts {
   const CanvasPrompts({
     this.prompt = '',
@@ -25,10 +19,6 @@ class CanvasPrompts {
     this.vibes = const [],
     this.normalizeVibe = true,
     this.charRefs = const [],
-    this.kreaStyleRefs = const [],
-    this.kreaStyleRefWeight = 1.0,
-    this.loras = const [],
-    this.loraMem = const {},
     this.img2img,
     this.inpaint,
   });
@@ -47,10 +37,6 @@ class CanvasPrompts {
     vibes: s.vibes,
     normalizeVibe: s.params.normalizeVibe,
     charRefs: s.charRefs,
-    kreaStyleRefs: s.kreaStyleRefs,
-    kreaStyleRefWeight: s.kreaStyleRefWeight,
-    loras: s.loras,
-    loraMem: s.loraMem,
     img2img: s.img2img,
     inpaint: s.inpaint,
   );
@@ -79,13 +65,6 @@ class CanvasPrompts {
   /// 多张 Vibe 时强度按比例缩(`params.normalizeVibe`)。
   final bool normalizeVibe;
   final List<CharRefItem> charRefs;
-  final List<KreaStyleRefItem> kreaStyleRefs;
-  final double kreaStyleRefWeight;
-
-  /// 挂着的 LoRA 与另一个底模收起来的那份(见 [GenerateState.loraMem]),
-  /// 对应的是这张画布自己的模型。
-  final List<ActiveLora> loras;
-  final Map<String, List<ActiveLora>> loraMem;
   final Img2ImgConfig? img2img;
   final InpaintJob? inpaint;
 
@@ -110,10 +89,6 @@ class CanvasPrompts {
       promptPresetId: promptPresetId,
       vibes: vibes,
       charRefs: charRefs,
-      kreaStyleRefs: kreaStyleRefs,
-      kreaStyleRefWeight: kreaStyleRefWeight,
-      loras: loras,
-      loraMem: loraMem,
       img2img: img2img,
       inpaint: inpaint,
     );
@@ -132,10 +107,6 @@ class CanvasPrompts {
       identical(vibes, o.vibes) &&
       normalizeVibe == o.normalizeVibe &&
       identical(charRefs, o.charRefs) &&
-      identical(kreaStyleRefs, o.kreaStyleRefs) &&
-      kreaStyleRefWeight == o.kreaStyleRefWeight &&
-      identical(loras, o.loras) &&
-      identical(loraMem, o.loraMem) &&
       identical(img2img, o.img2img) &&
       identical(inpaint, o.inpaint) &&
       switch ((sampling, o.sampling)) {
@@ -158,10 +129,6 @@ class CanvasPrompts {
     List<VibeItem>? vibes,
     bool? normalizeVibe,
     List<CharRefItem>? charRefs,
-    List<KreaStyleRefItem>? kreaStyleRefs,
-    double? kreaStyleRefWeight,
-    List<ActiveLora>? loras,
-    Map<String, List<ActiveLora>>? loraMem,
     Object? img2img = _unset,
     Object? inpaint = _unset,
   }) => CanvasPrompts(
@@ -177,10 +144,6 @@ class CanvasPrompts {
     vibes: vibes ?? this.vibes,
     normalizeVibe: normalizeVibe ?? this.normalizeVibe,
     charRefs: charRefs ?? this.charRefs,
-    kreaStyleRefs: kreaStyleRefs ?? this.kreaStyleRefs,
-    kreaStyleRefWeight: kreaStyleRefWeight ?? this.kreaStyleRefWeight,
-    loras: loras ?? this.loras,
-    loraMem: loraMem ?? this.loraMem,
     img2img: img2img == _unset ? this.img2img : img2img as Img2ImgConfig?,
     inpaint: inpaint == _unset ? this.inpaint : inpaint as InpaintJob?,
   );
@@ -199,10 +162,6 @@ class CanvasPrompts {
     vibes: vibes,
     normalizeVibe: normalizeVibe,
     charRefs: charRefs,
-    kreaStyleRefs: kreaStyleRefs,
-    kreaStyleRefWeight: kreaStyleRefWeight,
-    loras: loras,
-    loraMem: loraMem,
     img2img: img2img,
     inpaint: inpaint,
   );
@@ -225,32 +184,11 @@ class CanvasPrompts {
       sections: const [],
     );
   }
-
-  /// 在挂着的和收起来的每一份 LoRA 列表上做 [change](返回 null = 这份里没有
-  /// 要改的);一份都没改到返回 null。
-  CanvasPrompts? changeLoras(
-    List<ActiveLora>? Function(List<ActiveLora>) change,
-  ) {
-    final active = change(loras);
-    final mem = <String, List<ActiveLora>>{};
-    for (final e in loraMem.entries) {
-      final stashed = change(e.value);
-      if (stashed != null) mem[e.key] = stashed;
-    }
-    if (active == null && mem.isEmpty) return null;
-    return copyWith(
-      loras: active,
-      loraMem: mem.isEmpty ? null : {...loraMem, ...mem},
-    );
-  }
 }
 
 const _unset = Object();
 
-/// 跟画布走的出图参数:模型、尺寸、种子,高级设置「采样」那一组(NAI / Anima /
-/// Krea 各一套)加 CFG Rescale,连同 Anima / Krea 的分档记忆,以及重绘放大。
-///
-/// 模型和它的采样参数总是一起套回去,所以档位天然对得上。
+/// 切换画布时一起恢复模型、尺寸、种子和采样参数。
 class CanvasSampling {
   const CanvasSampling({
     required this.model,
@@ -263,16 +201,6 @@ class CanvasSampling {
     required this.sampler,
     required this.noiseSchedule,
     required this.cfgRescale,
-    required this.animaSteps,
-    required this.animaCfg,
-    required this.animaSampler,
-    required this.animaScheduler,
-    required this.kreaSteps,
-    required this.kreaCfg,
-    required this.kreaSampler,
-    required this.kreaScheduler,
-    required this.modalMem,
-    required this.hires,
   });
 
   factory CanvasSampling.of(GenParams p) => CanvasSampling(
@@ -286,16 +214,6 @@ class CanvasSampling {
     sampler: p.sampler,
     noiseSchedule: p.noiseSchedule,
     cfgRescale: p.cfgRescale,
-    animaSteps: p.animaSteps,
-    animaCfg: p.animaCfg,
-    animaSampler: p.animaSampler,
-    animaScheduler: p.animaScheduler,
-    kreaSteps: p.kreaSteps,
-    kreaCfg: p.kreaCfg,
-    kreaSampler: p.kreaSampler,
-    kreaScheduler: p.kreaScheduler,
-    modalMem: p.modalMem,
-    hires: p.hires,
   );
 
   final String model;
@@ -310,16 +228,6 @@ class CanvasSampling {
   final String sampler;
   final String noiseSchedule;
   final double cfgRescale;
-  final int animaSteps;
-  final double animaCfg;
-  final String animaSampler;
-  final String animaScheduler;
-  final int kreaSteps;
-  final double kreaCfg;
-  final String kreaSampler;
-  final String kreaScheduler;
-  final Map<String, ModalSampling> modalMem;
-  final HiresConfig hires;
 
   /// 原样写进 [p],连 [model] 一起。
   GenParams writeInto(GenParams p) => p.copyWith(
@@ -333,16 +241,6 @@ class CanvasSampling {
     sampler: sampler,
     noiseSchedule: noiseSchedule,
     cfgRescale: cfgRescale,
-    animaSteps: animaSteps,
-    animaCfg: animaCfg,
-    animaSampler: animaSampler,
-    animaScheduler: animaScheduler,
-    kreaSteps: kreaSteps,
-    kreaCfg: kreaCfg,
-    kreaSampler: kreaSampler,
-    kreaScheduler: kreaScheduler,
-    modalMem: modalMem,
-    hires: hires,
   );
 
   /// 分档记忆、重绘放大按引用比:参数没动时原样沿用,改了必换新的。
@@ -356,17 +254,7 @@ class CanvasSampling {
       varietyPlus == o.varietyPlus &&
       sampler == o.sampler &&
       noiseSchedule == o.noiseSchedule &&
-      cfgRescale == o.cfgRescale &&
-      animaSteps == o.animaSteps &&
-      animaCfg == o.animaCfg &&
-      animaSampler == o.animaSampler &&
-      animaScheduler == o.animaScheduler &&
-      kreaSteps == o.kreaSteps &&
-      kreaCfg == o.kreaCfg &&
-      kreaSampler == o.kreaSampler &&
-      kreaScheduler == o.kreaScheduler &&
-      identical(modalMem, o.modalMem) &&
-      identical(hires, o.hires);
+      cfgRescale == o.cfgRescale;
 }
 
 class CanvasDraft {

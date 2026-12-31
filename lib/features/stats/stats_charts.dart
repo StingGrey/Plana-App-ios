@@ -10,7 +10,7 @@ import '../../core/util/haptics.dart';
 import '../../l10n/l10n.dart';
 import 'stats_breakdown.dart' show Orientation3;
 import 'stats_providers.dart' show fmtInt;
-import 'stats_widgets.dart' show HeatCard, StatsCard;
+import 'stats_widgets.dart' show StatsCard;
 
 /// 统计页的图表件:趋势柱、环图、占比条、活跃日历、计数动画、入场错落。
 ///
@@ -1280,7 +1280,7 @@ class _ActivityCalendarState extends State<ActivityCalendar> {
                                         decoration: BoxDecoration(
                                           color: future
                                               ? Colors.transparent
-                                              : HeatCard.cellColor(
+                                              : _heatCellColor(
                                                   scheme,
                                                   v <= 0 ? 0 : ratio,
                                                 ),
@@ -1353,7 +1353,7 @@ class _ActivityCalendarState extends State<ActivityCalendar> {
                       width: 9,
                       height: 9,
                       decoration: BoxDecoration(
-                        color: HeatCard.cellColor(scheme, r),
+                        color: _heatCellColor(scheme, r),
                         borderRadius: BorderRadius.circular(2.5),
                       ),
                     ),
@@ -1747,3 +1747,7 @@ class FactChip extends StatelessWidget {
     );
   }
 }
+
+Color _heatCellColor(ColorScheme scheme, double r) => r <= 0
+    ? scheme.surfaceContainerHigh
+    : Color.lerp(scheme.surfaceContainerHigh, scheme.primary, .15 + .85 * r)!;

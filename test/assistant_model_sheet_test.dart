@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plana_app/features/assistant/agent_model.dart';
 import 'package:plana_app/features/assistant/custom_endpoint.dart';
-import 'package:plana_app/features/assistant/image_gen/image_models.dart';
+import 'package:plana_app/core/store/app_stores.dart';
 import 'package:plana_app/features/assistant/widgets/model_sheet.dart';
 import 'package:plana_app/l10n/app_localizations.dart';
 
@@ -32,24 +32,6 @@ class _Eps extends CustomEndpointsNotifier {
   Future<List<CustomEndpoint>> build() async => list;
 }
 
-const _backend = AgentModelList(
-  choices: [
-    AgentModelChoice(
-      key: 'glm',
-      name: 'GLM 5.3 Flash',
-      recommended: true,
-      free: true,
-    ),
-    AgentModelChoice(
-      key: 'sonnet',
-      name: 'Claude Sonnet 5.5',
-      health: ModelHealth.degraded,
-    ),
-    AgentModelChoice(key: 'qwen', name: 'Qwen 4 Max', health: ModelHealth.down),
-  ],
-  active: 'glm',
-);
-
 CustomEndpoint _ep(
   String id,
   String name,
@@ -74,6 +56,9 @@ final _router = _ep('or', 'OpenRouter', [
   'google/gemini-3.7-pro',
   'deepseek/deepseek-v4',
   'moonshotai/kimi-k3',
+  'one',
+  'two',
+  'three',
 ]);
 final _gemini = _ep(
   'gg',
@@ -85,36 +70,37 @@ final _gemini = _ep(
 final _broken = _ep('relay', '公司中转', const [], key: '');
 
 void main() {
+  test('升级后清理失效的内置模型偏好，保留自定义对话与出图模型', () async {
+    for (final key in [
+      'retired',
+      'image:retired',
+      'custom:ep/m',
+      'image:custom:ep/img',
+    ]) {
+      final stores = AppStores.ephemeral();
+      await stores.prefs.write(key: 'assistant_model', value: key);
+      final c = ProviderContainer(
+        overrides: [appStoresProvider.overrideWithValue(stores)],
+      );
+      addTearDown(c.dispose);
+      final current = await c.read(assistantModelPrefProvider.future);
+      final keep = key.contains('custom:');
+      expect(current, keep ? key : '');
+      expect(stores.prefs.get('assistant_model'), keep ? key : isNull);
+    }
+  });
+
   late _Pref pref;
 
   Future<void> open(
     WidgetTester t, {
-    String pick = 'glm',
+    String pick = '',
     List<CustomEndpoint>? endpoints,
-    bool authorized = true,
-    bool planaImages = true,
   }) async {
     pref = _Pref(pick);
     await t.pumpWidget(
       ProviderScope(
         overrides: [
-          agentModelsProvider.overrideWith((ref) async => _backend),
-          planaImageChannelsProvider.overrideWith(
-            (ref) async => (
-              channels: [
-                if (planaImages)
-                  (
-                    key: 'seedream',
-                    name: 'Seedream 4.5',
-                    sizes: <String>[],
-                    aspects: <String>[],
-                    health: ModelHealth.unknown,
-                  ),
-              ],
-              authorized: authorized,
-            ),
-          ),
-          assistantBotAuthorizedProvider.overrideWithValue(authorized),
           customEndpointsProvider.overrideWith(
             () => _Eps(endpoints ?? [_router, _gemini, _broken]),
           ),
@@ -166,27 +152,27 @@ void main() {
   testWidgets('对话 / 出图分两页:出图模型不混在对话那页', (t) async {
     await open(t);
     expect(find.text('对话'), findsOneWidget);
-    expect(find.text('Seedream 4.5'), findsNothing);
     expect(find.text('gemini-3.7-flash-image'), findsNothing);
 
     await t.tap(find.text('出图'));
     await t.pumpAndSettle();
-    expect(find.text('Seedream 4.5'), findsOneWidget);
     expect(find.text('gemini-3.7-flash-image'), findsOneWidget);
     expect(find.textContaining('不经过对话模型'), findsOneWidget);
-    expect(find.textContaining('GLM 5.3 Flash'), findsNothing);
   });
 
   testWidgets('当前选的是出图模型:一打开就在出图那页', (t) async {
-    await open(t, pick: '${kImageKeyPrefix}plana:seedream');
-    expect(find.text('Seedream 4.5'), findsOneWidget);
+    await open(
+      t,
+      pick: '$kImageKeyPrefix${customModelKey('gg', 'gemini-3.7-flash-image')}',
+    );
+    expect(find.text('gemini-3.7-flash-image'), findsOneWidget);
     expect(find.byIcon(Icons.check_rounded), findsOneWidget);
   });
 
   testWidgets('一个出图模型都没有:不分页', (t) async {
-    await open(t, endpoints: [_router], planaImages: false);
+    await open(t, endpoints: [_router]);
     expect(find.text('出图'), findsNothing);
-    expect(find.textContaining('GLM 5.3 Flash'), findsOneWidget);
+    expect(find.textContaining('gpt-5.6', findRichText: true), findsOneWidget);
   });
 
   testWidgets('选中那行打勾;点别的就选它并收起', (t) async {
@@ -202,18 +188,12 @@ void main() {
       ),
       findsOneWidget,
     );
-    await t.ensureVisible(find.text('Claude Sonnet 5.5'));
+    await t.ensureVisible(find.text('gemini-3.7-flash'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Claude Sonnet 5.5'));
+    await t.tap(find.text('gemini-3.7-flash'));
     await t.pumpAndSettle();
-    expect(pref.picked, ['sonnet']);
+    expect(pref.picked, [customModelKey('gg', 'gemini-3.7-flash')]);
     expect(find.text('选择模型'), findsNothing);
-  });
-
-  testWidgets('渠道近况写成字:不稳、不可用', (t) async {
-    await open(t);
-    expect(find.text('不稳'), findsOneWidget);
-    expect(find.text('不可用'), findsOneWidget);
   });
 
   testWidgets('一页能选的超过 8 个才有搜索框;搜型号、搜接口名都行', (t) async {
@@ -224,7 +204,6 @@ void main() {
     await t.enterText(find.byType(TextField), 'kimi');
     await t.pumpAndSettle();
     expect(find.textContaining('kimi-k3', findRichText: true), findsOneWidget);
-    expect(find.textContaining('GLM 5.3 Flash'), findsNothing);
     expect(find.textContaining('gpt-5.6', findRichText: true), findsNothing);
 
     // 搜接口名 = 那一组全要
@@ -241,7 +220,7 @@ void main() {
     await t.tap(find.text('出图'));
     await t.pumpAndSettle();
     expect(find.byType(TextField), findsNothing);
-    expect(find.text('Seedream 4.5'), findsOneWidget);
+    expect(find.text('gemini-3.7-flash-image'), findsOneWidget);
   });
 
   testWidgets('模型少:没有搜索框', (t) async {
@@ -249,18 +228,10 @@ void main() {
     expect(find.byType(TextField), findsNothing);
   });
 
-  testWidgets('没有 Bot 授权:只列免费的,后端图像渠道淡写暂未开放、点不动', (t) async {
-    await open(t, authorized: false, endpoints: [_gemini]);
-    expect(find.text('免费模型'), findsOneWidget);
-    expect(find.textContaining('GLM 5.3 Flash'), findsOneWidget);
-    expect(find.text('Claude Sonnet 5.5'), findsNothing);
-
-    await t.tap(find.text('出图'));
-    await t.pumpAndSettle();
-    expect(find.text('暂未开放'), findsOneWidget);
-    await t.tap(find.text('Seedream 4.5'));
-    await t.pumpAndSettle();
+  testWidgets('没有接口时只提供配置入口', (t) async {
+    await open(t, endpoints: const []);
+    expect(find.text('添加或选择自己的接口后，就可以使用 AI 助手。'), findsOneWidget);
+    expect(find.byIcon(Icons.check_rounded), findsNothing);
     expect(pref.picked, isEmpty);
-    expect(find.text('选择模型'), findsOneWidget);
   });
 }

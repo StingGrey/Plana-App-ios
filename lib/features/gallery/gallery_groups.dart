@@ -25,7 +25,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/util/prompt_tokens.dart';
 import '../editor/data/local_tag_db.dart';
 import '../editor/editor_models.dart' show sanitizeFoldName;
-import '../inspiration/public_tags.dart';
 import '../inspiration/tag_library.dart';
 import '../inspiration/tag_models.dart';
 import 'gallery_dates.dart';
@@ -160,21 +159,9 @@ List<GalleryGroup> groupByTags(
 }
 
 /// 一个分类下可用于归类的条目 = 本地库(自建 + 收藏)∪ **自己发布**的公共条目。
-///
-/// 后者是必须的:「我的画风 / 我的角色」里有一部分只存在服务端,本地一点副本都
-/// 没有(灵感页的「我的」是本地条目 + 公共库里 `createdBy` 是自己的那些拼出来的,
-/// 见 `_mergeMine`)。那本来就是用户自己的东西,理应在本地留一份 ——
-/// 见 [myPublicTagsProvider]。
-///
-/// **不含别人发布的**。归类看的是你的提示词里有没有条目的标签,别人的串只要被你
-/// 的提示词盖住就会命中,整个公共库都拿来匹配的话会凭空冒出一堆从没选过的堆名。
-///
-/// 本地的排前面 —— [OcMatcher] / [StyleMatcher] 同名只出一条、平手时排前面的赢,
-/// 用户自己起的名该赢。
-List<TagEntry> _entriesOf(Ref ref, TagCategory cat) => [
-  ...?ref.watch(tagLibraryProvider).value?.of(cat),
-  ...?ref.watch(myPublicTagsProvider).value?[cat],
-];
+/// 用本机灵感库中的条目匹配图库作品。
+List<TagEntry> _entriesOf(Ref ref, TagCategory cat) =>
+    ref.watch(tagLibraryProvider).value?.of(cat) ?? const [];
 
 /// 图库角色归属:id → 该图命中的角色。两个来源并起来:
 ///

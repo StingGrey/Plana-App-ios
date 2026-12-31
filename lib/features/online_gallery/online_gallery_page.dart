@@ -13,8 +13,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/ui/masonry_grid.dart';
 import '../../core/util/image_ops.dart' show decodeImageSize, img2imgResolution;
 import '../generate/generate_state.dart';
-import '../generate/models.dart'
-    show crSupportsModel, providerOfModel, GenProvider;
+import '../generate/models.dart' show crSupportsModel, isNaiModel;
 import '../generate/widgets/common.dart' show hintSnack, sharedAxisRoute;
 import '../char_library/char_library.dart';
 import '../local_gallery/local_gallery_state.dart';
@@ -1478,9 +1477,7 @@ class _OnlineGalleryDetailPageState
       showDragHandle: true,
       builder: (_) => OnlineGalleryImportSheet(
         item: _item,
-        naiTarget:
-            providerOfModel(ref.read(generateProvider).params.model) ==
-            GenProvider.nai,
+        naiTarget: isNaiModel(ref.read(generateProvider).params.model),
         filter: ref.read(onlineGalleryProvider).filterOutputPrompt,
       ),
     );

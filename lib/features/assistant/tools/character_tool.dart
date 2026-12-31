@@ -37,30 +37,12 @@ class SearchCharacterTool extends AgentTool {
     ToolParam('limit', 'integer'),
   ];
 
-  /// 原话里按中文名点到的角色 → [角色候选] 块(离线词库字面匹配)。有后端时
-  /// 再交后端逐条判一遍,名字撞上的别的角色丢掉。
+  /// 用本机词库匹配用户提到的角色，预取过程无需上传对话。
   @override
   Future<ToolBlock?> prefetch(ToolContext ctx) async {
     final offline = ctx.offline;
     if (offline == null) return null;
-    var rows = await offline.roleCandidates(ctx.userText);
-    final online = ctx.online;
-    if (rows.isNotEmpty && online != null) {
-      List<String>? kept;
-      try {
-        kept = await online.filterRoles(ctx.userText, [
-          for (final r in rows) r.tag,
-        ]);
-      } catch (_) {
-        kept = null;
-      }
-      if (kept != null) {
-        rows = [
-          for (final r in rows)
-            if (kept.contains(r.tag)) r,
-        ];
-      }
-    }
+    final rows = await offline.roleCandidates(ctx.userText);
     if (rows.isEmpty) return null;
     return ToolBlock(
       [

@@ -10,7 +10,7 @@ bool get isIOSPlatform =>
 bool get supportsGenerationProgressNotifications =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
-/// Android 前台服务能维持当前的流式 HTTP / WebSocket 生成；iOS 首版不能。
+/// Android 前台服务能维持当前的流式 HTTP 生成；iOS 首版不能。
 bool get supportsBackgroundGeneration =>
     supportsGenerationProgressNotifications;
 

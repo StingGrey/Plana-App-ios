@@ -26,7 +26,6 @@ GenerateState _canvas() => GenerateState.initial().copyWith(
     height: 1216,
     steps: 28,
     seed: '42',
-    batchCount: 3,
   ),
 );
 
@@ -47,7 +46,6 @@ GenerateState _input() => GenerateState.initial().copyWith(
     sampler: 'DPM++ 2M',
     seed: '',
     useCoords: true,
-    batchCount: 1,
   ),
 );
 
@@ -75,7 +73,6 @@ void main() {
     expect(out.img2img?.image, isNotNull);
     // 种子不开就不动;张数、NSFW 这些全局设置不跟图走
     expect(out.params.seed, '42');
-    expect(out.params.batchCount, 3);
     expect(out.nsfw, isTrue);
   });
 

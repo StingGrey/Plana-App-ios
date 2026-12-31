@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 
-import 'package:plana_app/core/auth/bot_session_store.dart';
 import 'package:plana_app/core/net/anlas_provider.dart';
 import 'package:plana_app/core/net/backend_config.dart';
 import 'package:plana_app/core/net/gen_abort.dart';
@@ -29,7 +28,7 @@ import 'package:plana_app/features/assistant/domain/agent_event.dart';
 import 'package:plana_app/features/assistant/domain/agent_result.dart';
 import 'package:plana_app/features/assistant/domain/conversation.dart';
 import 'package:plana_app/features/assistant/domain/image_gen.dart';
-import 'package:plana_app/features/assistant/image_gen/image_models.dart';
+
 import 'package:plana_app/features/assistant/presets/preset_rule.dart';
 import 'package:plana_app/features/assistant/presets/rules_library.dart';
 import 'package:plana_app/features/assistant/rules_preset_detail_page.dart';
@@ -44,7 +43,6 @@ import 'package:plana_app/features/generate/canvas_state.dart';
 import 'package:plana_app/features/generate/generate_state.dart';
 import 'package:plana_app/features/generate/models.dart';
 import 'package:plana_app/features/generate/prompt_sections.dart';
-import 'package:plana_app/features/inspiration/public_tags.dart';
 import 'package:plana_app/features/inspiration/tag_library.dart';
 import 'package:plana_app/features/inspiration/tag_models.dart';
 import 'package:plana_app/l10n/app_localizations.dart';
@@ -68,18 +66,6 @@ Uint8List _png1x1() {
   final im = img.Image(width: 1, height: 1);
   im.setPixelRgba(0, 0, 200, 100, 50, 255);
   return Uint8List.fromList(img.encodePng(im));
-}
-
-class _FixedBotSession extends BotSessionNotifier {
-  _FixedBotSession(this.session, {this.error});
-  final BotSession? session;
-  final Object? error;
-
-  @override
-  Future<BotSession?> build() async {
-    if (error != null) throw error!;
-    return session;
-  }
 }
 
 class _FixedBackendBase extends BackendBaseNotifier {
@@ -139,14 +125,6 @@ class _FixedTagLibrary extends TagLibrary {
 
   @override
   Future<TagLibraryState> build() async => TagLibraryState(entries: entries);
-}
-
-class _FixedMyPublicTags extends MyPublicTags {
-  _FixedMyPublicTags(this.cached);
-  final Map<TagCategory, List<TagEntry>> cached;
-
-  @override
-  Future<Map<TagCategory, List<TagEntry>>> build() async => cached;
 }
 
 class _FixedGenSettings extends GenSettingsNotifier {
@@ -218,18 +196,9 @@ Future<ProviderContainer> _makeContainer({
   ),
   String modelPref = '',
   List<CustomEndpoint>? endpoints,
-  BotSession? botSession,
-  Object? botSessionError,
-  AgentModelList agentModels = const AgentModelList(),
   List<TagEntry> localTags = const [],
-  List<TagEntry>? publicArtists,
-  Object? publicArtistsError,
-  List<TagEntry>? publicOcs,
-  Object? publicOcsError,
-  Map<TagCategory, List<TagEntry>> myPublicTags = const {},
   Stream<AgentEvent> Function(AgentTurnRequest req, GenAbort? abort)? onRun,
   http.Client Function()? httpClientFactory,
-  PlanaImageChannels? planaImageChannels,
   NaiSubscription? anlas,
   RulesLibrary rulesLibrary = const RulesLibrary(),
 }) async {
@@ -241,9 +210,6 @@ Future<ProviderContainer> _makeContainer({
     overrides: [
       appStoresProvider.overrideWithValue(st),
       backendBaseProvider.overrideWith(() => _FixedBackendBase('')),
-      botSessionProvider.overrideWith(
-        () => _FixedBotSession(botSession, error: botSessionError),
-      ),
       assistantSettingsProvider.overrideWith(
         () => _FixedAssistantSettings(settings),
       ),
@@ -251,39 +217,15 @@ Future<ProviderContainer> _makeContainer({
         () => _FixedModelPref(effectivePref),
       ),
       customEndpointsProvider.overrideWith(() => _FixedEndpoints(eps)),
-      agentModelsProvider.overrideWith((_) async => agentModels),
       toolSettingsProvider.overrideWith(_FixedToolSettings.new),
       webSearchConfigProvider.overrideWith(_FixedWebSearchConfig.new),
       rulesLibraryProvider.overrideWith(() => _FixedRulesLibrary(rulesLibrary)),
       tagLibraryProvider.overrideWith(() => _FixedTagLibrary(localTags)),
-      myPublicTagsProvider.overrideWith(() => _FixedMyPublicTags(myPublicTags)),
       genSettingsProvider.overrideWith(_FixedGenSettings.new),
-      planaImageChannelsProvider.overrideWith(
-        (_) async =>
-            planaImageChannels ??
-            const (channels: <PlanaImageChannel>[], authorized: false),
-      ),
-      publicTagsProvider(TagCategory.artist).overrideWith((_) async {
-        if (publicArtistsError != null) throw publicArtistsError;
-        return publicArtists ?? const [];
-      }),
-      publicTagsProvider(TagCategory.character).overrideWith((_) async {
-        if (publicOcsError != null) throw publicOcsError;
-        return publicOcs ?? const [];
-      }),
       if (anlas != null) anlasProvider.overrideWith(() => _FixedAnlas(anlas)),
       if (onRun != null)
         agentRuntimeFactoryProvider.overrideWithValue(
-          ({
-            required endpoint,
-            required backendBase,
-            required sessionId,
-            required backendModel,
-            required imageModel,
-            offline,
-            online,
-            web,
-          }) => _FakeRuntime(onRun),
+          ({required endpoint, offline, online, web}) => _FakeRuntime(onRun),
         ),
       if (httpClientFactory != null)
         assistantHttpClientFactoryProvider.overrideWithValue(httpClientFactory),
@@ -317,8 +259,6 @@ ProviderContainer _makeWidgetContainer({
   ),
   String modelPref = '',
   List<CustomEndpoint>? endpoints,
-  BotSession? botSession,
-  AgentModelList agentModels = const AgentModelList(),
   Stream<AgentEvent> Function(AgentTurnRequest req, GenAbort? abort)? onRun,
   http.Client Function()? httpClientFactory,
   NaiSubscription? anlas,
@@ -333,7 +273,6 @@ ProviderContainer _makeWidgetContainer({
     overrides: [
       appStoresProvider.overrideWithValue(st),
       backendBaseProvider.overrideWith(() => _FixedBackendBase('')),
-      botSessionProvider.overrideWith(() => _FixedBotSession(botSession)),
       assistantSettingsProvider.overrideWith(
         () => _FixedAssistantSettings(settings),
       ),
@@ -341,34 +280,15 @@ ProviderContainer _makeWidgetContainer({
         () => _FixedModelPref(effectivePref),
       ),
       customEndpointsProvider.overrideWith(() => _FixedEndpoints(eps)),
-      agentModelsProvider.overrideWith((_) async => agentModels),
       toolSettingsProvider.overrideWith(_FixedToolSettings.new),
       webSearchConfigProvider.overrideWith(_FixedWebSearchConfig.new),
       rulesLibraryProvider.overrideWith(() => _FixedRulesLibrary(rulesLibrary)),
       tagLibraryProvider.overrideWith(() => _FixedTagLibrary(const [])),
-      myPublicTagsProvider.overrideWith(() => _FixedMyPublicTags(const {})),
       genSettingsProvider.overrideWith(_FixedGenSettings.new),
-      planaImageChannelsProvider.overrideWith(
-        (_) async =>
-            const (channels: <PlanaImageChannel>[], authorized: false),
-      ),
-      publicTagsProvider(TagCategory.artist).overrideWith((_) async => const []),
-      publicTagsProvider(
-        TagCategory.character,
-      ).overrideWith((_) async => const []),
       if (anlas != null) anlasProvider.overrideWith(() => _FixedAnlas(anlas)),
       if (onRun != null)
         agentRuntimeFactoryProvider.overrideWithValue(
-          ({
-            required endpoint,
-            required backendBase,
-            required sessionId,
-            required backendModel,
-            required imageModel,
-            offline,
-            online,
-            web,
-          }) => _FakeRuntime(onRun),
+          ({required endpoint, offline, online, web}) => _FakeRuntime(onRun),
         ),
       if (httpClientFactory != null)
         assistantHttpClientFactoryProvider.overrideWithValue(httpClientFactory),
@@ -574,58 +494,61 @@ void main() {
       expect(c.read(assistantProvider).msgs.first.text, '重来一次');
     });
 
-    test('truncateFrom / truncateForEdit 拦截运行态，空闲时保留附图与 withCanvas 并清队列', () async {
-      final stores = await AppStores.open(rootOverride: _tempRoot('plana_trunc'));
-      final imgBytes = _png1x1();
-      final h = await stores.assistant.putImage(imgBytes);
-      stores.assistant.initialCurrent = [
-        AssistantMsg(
-          id: 'u1',
-          role: MsgRole.user,
-          text: '原始提问',
-          at: 1,
-          imageHashes: [?h],
-          withCanvas: true,
-        ),
-        const AssistantMsg(id: 'a1', role: MsgRole.ai, text: '回复一', at: 2),
-      ];
-      final sc = StreamController<AgentEvent>();
-      addTearDown(sc.close);
+    test(
+      'truncateFrom / truncateForEdit 拦截运行态，空闲时保留附图与 withCanvas 并清队列',
+      () async {
+        final stores = await AppStores.open(
+          rootOverride: _tempRoot('plana_trunc'),
+        );
+        final imgBytes = _png1x1();
+        final h = await stores.assistant.putImage(imgBytes);
+        stores.assistant.initialCurrent = [
+          AssistantMsg(
+            id: 'u1',
+            role: MsgRole.user,
+            text: '原始提问',
+            at: 1,
+            imageHashes: [?h],
+            withCanvas: true,
+          ),
+          const AssistantMsg(id: 'a1', role: MsgRole.ai, text: '回复一', at: 2),
+        ];
+        final sc = StreamController<AgentEvent>();
+        addTearDown(sc.close);
 
-      final c = await _makeContainer(
-        stores: stores,
-        onRun: (req, abort) => sc.stream,
-      );
-      final ctl = c.read(assistantProvider.notifier);
+        final c = await _makeContainer(
+          stores: stores,
+          onRun: (req, abort) => sc.stream,
+        );
+        final ctl = c.read(assistantProvider.notifier);
 
-      // 运行中拦截截断
-      unawaited(ctl.send('第二轮'));
-      await _pumpMicrotasks();
-      unawaited(ctl.submit('排队中'));
-      expect(ctl.truncateFrom('u1'), isNull);
-      expect(await ctl.truncateForEdit('u1'), isNull);
-      expect(c.read(assistantProvider).msgs.length, 3);
+        // 运行中拦截截断
+        unawaited(ctl.send('第二轮'));
+        await _pumpMicrotasks();
+        unawaited(ctl.submit('排队中'));
+        expect(ctl.truncateFrom('u1'), isNull);
+        expect(await ctl.truncateForEdit('u1'), isNull);
+        expect(c.read(assistantProvider).msgs.length, 3);
 
-      // 停下后截断编辑：保留附图和 withCanvas，并清掉旧队列
-      await ctl.stop();
-      expect(c.read(assistantProvider).queue.length, 1);
-      final draft = await ctl.truncateForEdit('u1');
-      expect(draft, isNotNull);
-      expect(draft!.text, '原始提问');
-      expect(draft.withCanvas, isTrue);
-      expect(draft.images.length, 1);
-      expect(draft.images.first, imgBytes);
-      expect(c.read(assistantProvider).msgs, isEmpty);
-      expect(c.read(assistantProvider).queue, isEmpty);
-    });
+        // 停下后截断编辑：保留附图和 withCanvas，并清掉旧队列
+        await ctl.stop();
+        expect(c.read(assistantProvider).queue.length, 1);
+        final draft = await ctl.truncateForEdit('u1');
+        expect(draft, isNotNull);
+        expect(draft!.text, '原始提问');
+        expect(draft.withCanvas, isTrue);
+        expect(draft.images.length, 1);
+        expect(draft.images.first, imgBytes);
+        expect(c.read(assistantProvider).msgs, isEmpty);
+        expect(c.read(assistantProvider).queue, isEmpty);
+      },
+    );
 
-    test('图像模型端点删除失效后，_send 平滑回落对话模型不锁死', () async {
+    test('图像模型端点删除后不向其他接口发送内容', () async {
       var chatCalled = false;
       final c = await _makeContainer(
-        // 偏好指向已删除端点的图像模型 -> assistantImageModelProvider == null
         modelPref: 'image:custom:deleted_ep/flux',
         endpoints: [_chatEp()],
-        botSession: const BotSession(sessionId: 'sid-1', botUserId: 'u1'),
         onRun: (req, abort) {
           chatCalled = true;
           return Stream.value(
@@ -638,12 +561,12 @@ void main() {
       await ctl.send('写一段提示词');
       await _pumpMicrotasks();
 
-      expect(chatCalled, isTrue);
-      expect(c.read(assistantProvider).msgs.last.role, MsgRole.ai);
-      expect(c.read(assistantProvider).msgs.last.text, '已回落对话模型');
+      expect(chatCalled, isFalse);
+      expect(c.read(assistantProvider).msgs.last.role, MsgRole.error);
+      expect(c.read(assistantProvider).running, isFalse);
     });
 
-    test('排队前置拦截（不支持的模型 / 无可用免费模型）同步出队，不卡死后续发送', () async {
+    test('排队前置拦截（不支持的模型 / 未选择接口）同步出队，不卡死后续发送', () async {
       var chatCalls = 0;
       final c = await _makeContainer(
         onRun: (req, abort) {
@@ -655,7 +578,7 @@ void main() {
       final ctl = c.read(assistantProvider.notifier);
 
       // 切到不支持的 Modal 模型 -> 拦截并出队
-      gen.setModel('Anima XL 3.0');
+      gen.setModel('Discontinued Model');
       await ctl.submit('被拦下的第一条');
       expect(c.read(assistantProvider).queue, isEmpty);
       expect(c.read(assistantProvider).msgs.last.role, MsgRole.error);
@@ -668,29 +591,11 @@ void main() {
       expect(chatCalls, 1);
       expect(c.read(assistantProvider).msgs.last.text, 'ok');
 
-      // 无授权且无免费模型 -> 拦截并出队
-      final c2 = await _makeContainer(
-        endpoints: const [],
-        modelPref: '',
-        botSession: null,
-        agentModels: const AgentModelList(),
-      );
+      final c2 = await _makeContainer(endpoints: const [], modelPref: '');
       final ctl2 = c2.read(assistantProvider.notifier);
       await ctl2.submit('没模型的第一条');
       expect(c2.read(assistantProvider).queue, isEmpty);
       expect(c2.read(assistantProvider).msgs.last.role, MsgRole.error);
-    });
-
-    test('botSessionProvider 抛异常时不导致未捕获异步错误', () async {
-      final c = await _makeContainer(
-        botSessionError: StateError('keystore broken'),
-        onRun: (req, abort) =>
-            Stream.value(const AgentDone(AgentResult(replyText: '仍可走自定义接口'))),
-      );
-      final ctl = c.read(assistantProvider.notifier);
-      await ctl.send('你好');
-      await _pumpMicrotasks();
-      expect(c.read(assistantProvider).msgs.last.text, '仍可走自定义接口');
     });
 
     test('AgentDelta(reset: true) 清空工具轨迹，连续出队递增 turnSeq', () async {
@@ -808,35 +713,26 @@ void main() {
       ]);
     });
 
-    test('公共库拉取失败回落 myPublicTagsProvider，画师负面合并公共库我发布的条目', () async {
+    test('助手使用本机角色和画风，并合并画师负面词', () async {
       AgentTurnRequest? seenReq;
-      const myPubArtist = TagEntry(
+      const myArtist = TagEntry(
         id: 'pub_a1',
-        publicId: 'a1',
         category: TagCategory.artist,
-        name: '云画风',
+        name: '本地画风',
         positive: 'artist:cloud_style',
         negative: 'sketch, ~disabled_neg~',
         createdBy: 'me',
       );
-      const myPubOc = TagEntry(
+      const myOc = TagEntry(
         id: 'pub_oc1',
-        publicId: 'oc1',
         category: TagCategory.character,
-        name: '云角色',
+        name: '本地角色',
         positive: '1girl, silver hair',
         createdBy: 'me',
       );
 
-      // 场景 1：publicTagsProvider 抛错 -> _webLibrary 回落 myPublicTagsProvider
       final c1 = await _makeContainer(
-        botSession: const BotSession(sessionId: 'sid', botUserId: 'me'),
-        publicArtistsError: TimeoutException('slow'),
-        publicOcsError: TimeoutException('slow'),
-        myPublicTags: {
-          TagCategory.artist: [myPubArtist],
-          TagCategory.character: [myPubOc],
-        },
+        localTags: const [myArtist, myOc],
         onRun: (req, abort) {
           seenReq = req;
           return Stream.value(
@@ -850,12 +746,12 @@ void main() {
           );
         },
       );
-      await c1.read(assistantProvider.notifier).send('用云画风画云角色');
+      await c1.read(assistantProvider.notifier).send('用本地画风画本地角色');
       await _pumpMicrotasks();
 
       expect(seenReq, isNotNull);
-      expect(seenReq!.artists.map((a) => a['name']), ['云画风']);
-      expect(seenReq!.ocs.map((o) => o['zh_name']), ['云角色']);
+      expect(seenReq!.artists.map((a) => a['name']), ['本地画风']);
+      expect(seenReq!.ocs.map((o) => o['zh_name']), ['本地角色']);
       // _libArtists 同样合并到了公共库我发布的画师负面，并剥除 ~disabled_neg~
       expect(
         c1.read(assistantProvider).msgs.last.draw?.negative,

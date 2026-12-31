@@ -5,7 +5,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:plana_app/core/auth/bot_session_store.dart';
 import 'package:plana_app/core/theme/app_theme.dart';
 import 'package:plana_app/core/ui/selection_bar.dart';
 import 'package:plana_app/features/editor/data/tag_translation_service.dart';
@@ -13,7 +12,6 @@ import 'package:plana_app/features/inspiration/codex/codex_card.dart';
 import 'package:plana_app/features/inspiration/codex/codex_favorites.dart';
 import 'package:plana_app/features/inspiration/codex/codex_models.dart';
 import 'package:plana_app/features/inspiration/codex/codex_providers.dart';
-import 'package:plana_app/features/inspiration/public_tags.dart';
 import 'package:plana_app/features/inspiration/tag_library.dart';
 import 'package:plana_app/features/inspiration/tag_models.dart';
 import 'package:plana_app/features/inspiration/widgets/char_pick_sheet.dart';
@@ -61,12 +59,6 @@ class _Library extends TagLibrary {
       used[category] = ids;
 }
 
-class _Session extends BotSessionNotifier {
-  @override
-  Future<BotSession?> build() async =>
-      const BotSession(sessionId: 'test', botUserId: 'me');
-}
-
 class _CodexIndex extends CodexIndexNotifier {
   @override
   Future<List<CodexMeta>> build() async => const [];
@@ -86,10 +78,6 @@ Future<({ProviderContainer c, LibraryPicks? Function() result})> _open(
   final c = ProviderContainer(
     overrides: [
       tagLibraryProvider.overrideWith(_Library.new),
-      botSessionProvider.overrideWith(_Session.new),
-      for (final cat in TagCategory.builtins)
-        publicTagsProvider(cat).overrideWith((_) async => const []),
-      tagAuthorNamesProvider.overrideWith((_) async => const {}),
       codexFavoritesProvider.overrideWith(_Favorites.new),
       codexIndexProvider.overrideWith(_CodexIndex.new),
       codexMediaProvider.overrideWith((_) async => CodexMedia.fallback),

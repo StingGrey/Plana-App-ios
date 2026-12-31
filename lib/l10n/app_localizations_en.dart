@@ -10,6 +10,10 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get chooseNaiModel =>
+      'This model is no longer available. Select a NovelAI model first.';
+
+  @override
   String get language => 'Language';
 
   @override
@@ -99,9 +103,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get paramSampler => 'Sampler';
-
-  @override
-  String get paramScheduler => 'Noise Schedule';
 
   @override
   String get paramNoiseSchedule => 'Noise Schedule';
@@ -378,10 +379,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String paramUnsupported(String model, String param) {
     return '$model doesn\'t support “$param”';
   }
-
-  @override
-  String get batchLockedHires =>
-      'Only 1 image while Hires Upscale is on: the second pass reruns at the upscaled size, and a batch won\'t fit in VRAM.';
 
   @override
   String get refDisable => 'Disable this reference';
@@ -1108,11 +1105,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nai5Quota => 'NAI 5 Quota';
 
   @override
-  String nai5QuotaAccounts(int n) {
-    return 'NAI 5 Quota · $n accounts';
-  }
-
-  @override
   String get notProvided => 'Not provided';
 
   @override
@@ -1142,16 +1134,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String aboutDays(String n) {
     return '~$n days';
-  }
-
-  @override
-  String switchedToModel(String model) {
-    return 'Switched to $model';
-  }
-
-  @override
-  String moduleOfProvider(String module, String provider) {
-    return '“$module” is a $provider feature';
   }
 
   @override
@@ -1236,23 +1218,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String promptOnlyUnknown(String source) {
     return 'There\'s no matching model here for $source images, so only prompts can be imported.';
   }
-
-  @override
-  String partialCrossModel(String other, String current) {
-    return 'This image used a $other model and the current model is $current; only some settings can be imported';
-  }
-
-  @override
-  String get partialUnknown =>
-      'This image\'s model isn\'t available here; only some settings can be imported';
-
-  @override
-  String foreignModel(String other) {
-    return 'This image used a $other model';
-  }
-
-  @override
-  String get notLocalModel => 'Not a model supported here';
 
   @override
   String get presetNeedPrompt => 'Select the prompt or undesired content first';
@@ -1996,9 +1961,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get alreadyInGenerate => 'Already on the Create page';
 
   @override
-  String get notAvailableYet => 'Not available yet';
-
-  @override
   String get vibeManager => 'Vibe Manager';
 
   @override
@@ -2009,14 +1971,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get searchNameOrTag => 'Search names or tags…';
-
-  @override
-  String localCount(int n) {
-    return 'Local · $n';
-  }
-
-  @override
-  String get publicLibrary => 'Public';
 
   @override
   String get all => 'All';
@@ -2034,10 +1988,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tapPlusToImport => 'Tap + at the top right to import';
 
   @override
-  String get publicVibeUnavailable =>
-      'The public Vibe library isn\'t available yet';
-
-  @override
   String get bundle => 'Bundle';
 
   @override
@@ -2053,9 +2003,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get editTags => 'Edit Tags';
-
-  @override
-  String get publishToPublic => 'Publish to Public';
 
   @override
   String get export => 'Export';
@@ -2443,13 +2390,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accountAccess => 'Account & Access';
 
   @override
-  String get accountAccessSub => 'Token & Bot authorization';
+  String get accountAccessSub => 'NovelAI tokens and custom endpoints';
 
   @override
   String get stats => 'Statistics';
 
   @override
-  String get statsSub => 'Usage · Wallet · Platform stats';
+  String get statsSub => 'Local usage and gallery statistics';
 
   @override
   String get promptPresetsSub => 'Prompt & undesired content templates';
@@ -3022,21 +2969,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get statusSaved => 'Saved';
 
   @override
-  String get genMethod => 'Generation Method';
-
-  @override
-  String get directToken => 'API Token';
-
-  @override
-  String get useBotAccount => 'Bot Account';
-
-  @override
-  String get tokenMissing => 'No token saved yet; can\'t generate';
-
-  @override
-  String get useOwnAccount => 'Generate with your own NovelAI account';
-
-  @override
   String get notSubscribed => 'None';
 
   @override
@@ -3271,15 +3203,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get channelDoneDesc =>
       'One alert when an image, queue, or loop finishes';
-
-  @override
-  String get cloudBackup => 'Plana Cloud';
-
-  @override
-  String get backupToCloud => 'Back Up to Plana Cloud';
-
-  @override
-  String get restoreFromCloud => 'Restore from Plana Cloud';
 
   @override
   String get selectBackupFile => 'Choose Backup File';
@@ -3582,7 +3505,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get helpSeedBody =>
-      'The random seed that determines the initial noise.\nSame seed + same settings → nearly identical images\nUseful for locking the composition while fine-tuning.\nEmpty → a different random result each time\n💡 Samplers have slight randomness, so the same seed may still differ a little\n💡 Seeds aren\'t interchangeable between NAI / Anima / Krea, or with external Stable Diffusion';
+      'The random seed that determines the initial noise.\nSame seed + same settings → nearly identical images\nUseful for locking the composition while fine-tuning.\nEmpty → a different random result each time\n💡 Samplers have slight randomness, so the same seed may still differ a little';
 
   @override
   String get helpCfgRescaleTitle => 'Prompt Guidance Rescale';
@@ -4574,12 +4497,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get useCurrent => 'Use Current';
 
   @override
-  String get saveLocal => 'Save Locally';
-
-  @override
-  String get saveAndPublish => 'Publish';
-
-  @override
   String get saveChanges => 'Save Changes';
 
   @override
@@ -4684,9 +4601,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String savedInCat(String cat) {
     return 'Saved $cat';
   }
-
-  @override
-  String get publicLibUnavailable => 'The public library isn\'t available yet';
 
   @override
   String get viewPrompt => 'View Prompt';
@@ -4998,27 +4912,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get scopeMine => 'Mine';
-
-  @override
-  String scopeMineN(int n) {
-    return 'Mine · $n';
-  }
-
-  @override
-  String scopePublicShortN(int n) {
-    return 'Public $n';
-  }
-
-  @override
-  String get scopePublicShort => 'Public';
-
-  @override
-  String scopePublicN(int n) {
-    return 'Public · $n';
-  }
-
-  @override
   String get manageTagPool => 'Manage Tag Pool';
 
   @override
@@ -5173,15 +5066,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String todayHour(String h) {
     return 'Today $h:00';
   }
-
-  @override
-  String get dataSource => 'Data Source';
-
-  @override
-  String get directKey => 'Direct Key';
-
-  @override
-  String get botAuth => 'Bot Authorization';
 
   @override
   String get rangeToday => 'Today';
@@ -5368,14 +5252,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get importClearSections => 'Clear Sections';
 
   @override
-  String get assistantNoModal =>
-      'The AI Assistant doesn\'t support Anima / Krea yet; switch to NAI on the Create page';
-
-  @override
-  String get builtinModelUnavailable =>
-      'The built-in model isn\'t available yet; pick a custom endpoint at the top first';
-
-  @override
   String get thinking => 'Thinking';
 
   @override
@@ -5534,16 +5410,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get assistantModelUnsupportedBody =>
-      'Anima and Krea use a different prompt system from NAI.\nSwitch to NAI 4.5 or 5 on the Create page.';
+      'Select a supported NovelAI model on the Create page.';
 
   @override
   String get goChangeModel => 'Change Model';
 
   @override
-  String get pickEndpointFirst => 'No models available yet';
+  String get pickEndpointFirst => 'Select a model endpoint first';
 
   @override
-  String get builtinUnavailableBody => 'Add your own model endpoint first';
+  String get endpointSetupHint =>
+      'Add or select your own endpoint to use the AI assistant.';
 
   @override
   String get selectEndpoint => 'Select Model Endpoint';
@@ -5952,12 +5829,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chatMode => 'Chat Mode';
-
-  @override
-  String get planaBackend => 'Plana Bot';
-
-  @override
-  String get freeModels => 'Free Models';
 
   @override
   String get incompleteTapToFix => 'Incomplete; tap to finish';
@@ -6880,9 +6751,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stPrevNone => 'none before';
 
   @override
-  String get stPointsSpent => 'Anlas Spent';
-
-  @override
   String get stUnitPts => 'Anlas';
 
   @override
@@ -6954,11 +6822,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String stImg2imgShare(String p) {
     return 'Img2img / inpaint $p%';
-  }
-
-  @override
-  String stCharRefShare(String p) {
-    return 'Char ref $p%';
   }
 
   @override
@@ -7323,16 +7186,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noMatchingModels => 'No matching models';
 
   @override
-  String get modelDegraded => 'Unstable';
-
-  @override
-  String get modelDown => 'Down';
-
-  @override
   String get editEndpoint => 'Edit endpoint';
-
-  @override
-  String get recommendedBadge => 'Recommended';
 
   @override
   String get vertexAuthField => 'Auth';

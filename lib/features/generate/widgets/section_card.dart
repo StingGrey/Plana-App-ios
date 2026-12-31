@@ -66,7 +66,7 @@ class SectionCard extends StatelessWidget {
           children: [
             // 卡头高度下限 = 动作按钮的高度(RoundIconBtn 36 / RefEnableToggle 38)。
             // 各卡的动作按钮数量不一,没有按钮的卡收起来会明显
-            // 比 LoRA / 重绘放大矮一截 —— 撑一格,所有卡收起时一样高。
+            // 为图标预留一格,所有卡收起时一样高。
             const SizedBox(height: 38),
             SkinIcon(icon),
             const SizedBox(width: 9),

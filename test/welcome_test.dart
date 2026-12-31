@@ -3,28 +3,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:plana_app/core/auth/auth_mode.dart';
 import 'package:plana_app/core/store/app_stores.dart';
 import 'package:plana_app/core/store/gen_settings.dart';
 import 'package:plana_app/main.dart';
 
 /// 首启:没选接入方式 + 没过通知那步 → 欢迎流程,四页可翻。
-class _NoMode extends AuthModeNotifier {
-  @override
-  Future<AuthMode?> build() async => null;
-}
-
 class _FreshSettings extends GenSettingsNotifier {
   @override
   Future<GenSettings> build() async => const GenSettings();
 }
 
 /// 已选直连但通知那步没过(本次升级的老用户):仍要走欢迎流程。
-class _TokenMode extends AuthModeNotifier {
-  @override
-  Future<AuthMode?> build() async => AuthMode.token;
-}
-
 void main() {
   // 文案按中文断言:系统语言固定成中文
   setUp(() {
@@ -39,10 +28,9 @@ void main() {
         .clearLocalesTestValue(),
   );
 
-  Widget app({required AuthModeNotifier Function() mode}) => ProviderScope(
+  Widget app() => ProviderScope(
     overrides: [
       appStoresProvider.overrideWithValue(AppStores.ephemeral()),
-      authModeProvider.overrideWith(mode),
       genSettingsProvider.overrideWith(_FreshSettings.new),
     ],
     child: const PlanaApp(),
@@ -50,7 +38,7 @@ void main() {
 
   testWidgets('首启走欢迎流程,五页依次可达', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    await tester.pumpWidget(app(mode: _NoMode.new));
+    await tester.pumpWidget(app());
     await tester.pumpAndSettle();
 
     expect(find.text('欢迎使用 Plana'), findsOneWidget);
@@ -89,7 +77,7 @@ void main() {
 
   testWidgets('通知那步没过的老用户也会被引到欢迎流程', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    await tester.pumpWidget(app(mode: _TokenMode.new));
+    await tester.pumpWidget(app());
     await tester.pumpAndSettle();
     expect(find.text('欢迎使用 Plana'), findsOneWidget);
     debugDefaultTargetPlatformOverride = null;

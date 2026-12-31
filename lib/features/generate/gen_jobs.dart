@@ -14,21 +14,12 @@ import '../gallery/albums/album_models.dart';
 /// 预览随块变清晰。
 enum GenJobKind { normal, inpaint, upscale }
 
-/// 任务所处阶段。分这么细是因为每一档对用户的含义都不同:
-/// 「池满等位」和「服务端排着」都显示成排队会让人以为是同一件事,
-/// 前者取消不掉后端(压根还没提交)、后者可以。
 enum GenJobStage {
   /// 本地等位:池子满了,还没轮到它提交。
   waiting,
 
   /// 拼载荷中(vibe 编码、参考图缩放),纯本地耗时。
   preparing,
-
-  /// 已提交,在服务端队列里排着(仅 bot 模式)。
-  queued,
-
-  /// Modal 容器冷启动中(anima / krea)。
-  starting,
 
   /// 正在出图,[GenJob.step] / [GenJob.total] 此时才有意义。
   running,
@@ -51,7 +42,6 @@ class GenJob {
     this.prepPct = -1,
     this.preview,
     this.note,
-    this.taskId,
     this.pasteUnder,
     this.pasteAt,
     this.pasteSize,
@@ -84,27 +74,19 @@ class GenJob {
   final int step;
   final int total;
 
-  /// 采样**开始之前**那段(拉 LoRA / 加载模型)的百分比 0..100;
-  /// -1 = 这段没有可量化进度。现在只有「拉 LoRA」给得出来。
+  /// 模型下载进度 0..100，-1 表示未知。
   final int prepPct;
 
   /// 最新一帧逐步预览。
   final Uint8List? preview;
 
-  /// 非进度类状态文案(排队位次、冷启动、限流重试倒计时)。
+  /// 非进度类状态文案，如限流重试倒计时。
   final String? note;
-
-  /// 服务端任务 id(仅 bot 模式,提交成功后才有)。取消排队要用。
-  final String? taskId;
 
   /// 真的在逐步出图。读数只有这时候才有意义 —— 准备阶段和收尾阶段都不是。
   bool get sampling => total > 0 && step > 0;
 
   /// 0..1;null → 走不确定进度。
-  ///
-  /// **一根条按阶段各走各的**(与 web 同一套):采样开始前借「拉 LoRA」的百分比,
-  /// 拉完归零,采样再从头走一遍 —— 当前在哪一段由旁边的文案说明。跨境拉一个
-  /// 448MB 的 LoRA 可能要好几分钟,一根空条比有百分比更让人以为卡了。
   double? get progress => sampling
       ? (step / total).clamp(0.0, 1.0)
       : (prepPct >= 0 ? (prepPct / 100).clamp(0.0, 1.0) : null);
@@ -123,7 +105,6 @@ class GenJob {
     String? note,
     bool clearNote = false,
     bool clearPaste = false,
-    String? taskId,
   }) => GenJob(
     id: id,
     galleryTarget: galleryTarget,
@@ -140,7 +121,6 @@ class GenJob {
     pasteAt: clearPaste ? null : pasteAt,
     pasteSize: clearPaste ? null : pasteSize,
     note: clearNote ? null : (note ?? this.note),
-    taskId: taskId ?? this.taskId,
   );
 }
 

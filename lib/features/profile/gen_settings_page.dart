@@ -244,30 +244,12 @@ class GenSettingsPage extends ConsumerWidget {
 }
 
 /// 创作页功能模块:开关控制显隐,长按拖动调顺序(与主页卡片即时同步)。
-///
-/// 三个父类**共用一张卡**,顶上切换 —— 原先三组各一张标签 + 一张卡平铺,
-/// 十行开关加三个标题占掉大半页,而模块本就归属唯一父类:改 Anima 的排布
-/// 时看着 NAI 那四行,除了让页面变长没有任何用。
-///
-/// 开了几个记在标题右侧,不然收起另外两组之后,「我是不是在别处关过什么」
-/// 这件事就没处看了。
-class _ModulesSection extends ConsumerStatefulWidget {
+class _ModulesSection extends ConsumerWidget {
   const _ModulesSection();
-
   @override
-  ConsumerState<_ModulesSection> createState() => _ModulesSectionState();
-}
-
-class _ModulesSectionState extends ConsumerState<_ModulesSection> {
-  late GenProvider _tab = GenProvider.values.firstWhere(
-    (e) => e.name == ref.read(uiPrefsProvider).genSettingsTab,
-    orElse: () => GenProvider.nai,
-  );
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(genModulesProvider).value ?? const GenModuleSettings();
-    final order = s.orderOf(_tab);
+    final order = s.order;
     final on = order.where(s.isEnabled).length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -293,31 +275,14 @@ class _ModulesSectionState extends ConsumerState<_ModulesSection> {
             ],
           ),
         ),
-        ButtonGroup<GenProvider>(
-          showSelectedIcon: false,
-          segments: [
-            for (final p in GenProvider.values)
-              ButtonSegment(value: p, label: Text(providerLabel(p))),
-          ],
-          selected: {_tab},
-          onSelectionChanged: (v) {
-            ref
-                .read(uiPrefsProvider.notifier)
-                .patch((p) => p.copyWith(genSettingsTab: v.first.name));
-            setState(() => _tab = v.first);
-          },
-        ),
-        const SizedBox(height: 8),
-        _ModulesCard(_tab),
+        const _ModulesCard(),
       ],
     );
   }
 }
 
 class _ModulesCard extends ConsumerWidget {
-  const _ModulesCard(this.provider);
-
-  final GenProvider provider;
+  const _ModulesCard();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -325,7 +290,7 @@ class _ModulesCard extends ConsumerWidget {
     final notifier = ref.read(genModulesProvider.notifier);
     final scheme = context.scheme;
     // 管理页列该组全部模块(型号能力门槛只影响主页显隐,偏好在此常驻可调)
-    final order = s.orderOf(provider);
+    final order = s.order;
 
     return SettingsCard(
       children: [
@@ -341,9 +306,9 @@ class _ModulesCard extends ConsumerWidget {
           ),
           onReorderItem: (from, to) {
             notifier.patch((x) {
-              final next = [...x.orderOf(provider)];
+              final next = [...x.order];
               next.insert(to, next.removeAt(from));
-              return x.copyWith(order: {...x.order, provider: next});
+              return x.copyWith(order: next);
             });
           },
           children: [

@@ -17,10 +17,8 @@ import 'models.dart';
 import 'widgets/common.dart' show confirmDialog, hintSnack;
 import '../../l10n/l10n.dart';
 
-/// 采样参数能互通的范围:NAI 5 一套、NAI 4 / 4.5 一套,Anima / Krea 按档位
-/// (Turbo 是蒸馏档,CFG 锁 1.0、步数也短,和其它档的配方不能混)。
-String samplingSpaceOf(String model) =>
-    modalTierKeyOf(model) ?? (isNai5Model(model) ? 'nai5' : 'nai4');
+/// NAI 4 和 4.5 共用采样设置，NAI 5 使用独立设置。
+String samplingSpaceOf(String model) => isNai5Model(model) ? 'nai5' : 'nai4';
 
 /// 推荐参数记下时的模型(展示名)。
 String recipeModelName(StyleRecipe r) => artistModelName(r.model);
@@ -30,66 +28,33 @@ String recipeModelName(StyleRecipe r) => artistModelName(r.model);
 /// NAI 4 / 4.5 套上去,出图就报错。
 bool recipeFits(StyleRecipe r, String model) {
   final from = recipeModelName(r);
-  final known = GenProvider.values.any(
-    (p) => modelsOf(p, nai5: true).contains(from),
-  );
+  final known = isNaiModel(from) && isNaiModel(model);
   return known && samplingSpaceOf(from) == samplingSpaceOf(model);
 }
 
 /// 从当前参数记下推荐参数:只取当前模型那一套。
 StyleRecipe recipeOf(GenParams p) {
   final model = _artistModelIdOf(p.model);
-  return switch (providerOfModel(p.model)) {
-    GenProvider.nai => StyleRecipe(
-      model: model,
-      steps: p.naiSteps,
-      cfg: p.cfg,
-      sampler: p.naiSampler,
-      scheduler: p.noiseSchedule,
-      cfgRescale: isNai5MediumModel(p.model) ? 0 : p.cfgRescale,
-      varietyPlus: p.varietyPlus,
-    ),
-    GenProvider.anima => StyleRecipe(
-      model: model,
-      steps: p.animaSteps,
-      cfg: p.animaCfg,
-      sampler: p.animaSampler,
-      scheduler: p.animaScheduler,
-    ),
-    GenProvider.krea => StyleRecipe(
-      model: model,
-      steps: p.kreaSteps,
-      cfg: p.kreaCfg,
-      sampler: p.kreaSampler,
-      scheduler: p.kreaScheduler,
-    ),
-  };
+  return StyleRecipe(
+    model: model,
+    steps: p.naiSteps,
+    cfg: p.cfg,
+    sampler: p.naiSampler,
+    scheduler: p.noiseSchedule,
+    cfgRescale: isNai5MediumModel(p.model) ? 0 : p.cfgRescale,
+    varietyPlus: p.varietyPlus,
+  );
 }
 
 /// 把推荐参数写进 [p] 当前模型那一套。先用 [recipeFits] 判过再调。
-GenParams withRecipe(GenParams p, StyleRecipe r) =>
-    switch (providerOfModel(p.model)) {
-      GenProvider.nai => p.copyWith(
-        steps: r.steps,
-        cfg: r.cfg,
-        sampler: r.sampler,
-        noiseSchedule: r.scheduler,
-        cfgRescale: r.cfgRescale,
-        varietyPlus: r.varietyPlus,
-      ),
-      GenProvider.anima => p.copyWith(
-        animaSteps: r.steps,
-        animaCfg: r.cfg,
-        animaSampler: r.sampler,
-        animaScheduler: r.scheduler,
-      ),
-      GenProvider.krea => p.copyWith(
-        kreaSteps: r.steps,
-        kreaCfg: r.cfg,
-        kreaSampler: r.sampler,
-        kreaScheduler: r.scheduler,
-      ),
-    };
+GenParams withRecipe(GenParams p, StyleRecipe r) => p.copyWith(
+  steps: r.steps,
+  cfg: r.cfg,
+  sampler: r.sampler,
+  noiseSchedule: r.scheduler,
+  cfgRescale: r.cfgRescale,
+  varietyPlus: r.varietyPlus,
+);
 
 /// 短摘要:「NAI 4.5 Full · 28 步 · CFG 5」。
 String recipeBrief(StyleRecipe r) =>
@@ -100,12 +65,12 @@ String recipeBrief(StyleRecipe r) =>
 /// 不为 0 的 Rescale 和开着的 Variety+。
 String recipeDetail(StyleRecipe r) {
   final model = recipeModelName(r);
-  final nai = providerOfModel(model) == GenProvider.nai;
+  final nai = isNaiModel(model);
   return [
     l10nNow.stepsN(r.steps),
     'CFG ${_num(r.cfg)}',
-    _samplerLabel(model, r.sampler),
-    _schedulerLabel(model, r.scheduler),
+    r.sampler,
+    r.scheduler,
     if (nai && r.cfgRescale != 0) 'Rescale ${_num(r.cfgRescale)}',
     if (nai && r.varietyPlus) 'Variety+',
   ].join(' · ');
@@ -123,15 +88,15 @@ class StyleRecipeTable extends StatelessWidget {
     final scheme = context.scheme;
     final r = recipe;
     final model = recipeModelName(r);
-    final nai = providerOfModel(model) == GenProvider.nai;
+    final nai = isNaiModel(model);
     final cells = <(String, String)>[
       (context.l10n.steps, '${r.steps}'),
       ('CFG', _num(r.cfg)),
-      (context.l10n.sampler, _samplerLabel(model, r.sampler)),
+      (context.l10n.sampler, r.sampler),
       if (!isNai5Model(model))
         (
           nai ? context.l10n.noiseSchedule : context.l10n.scheduler,
-          _schedulerLabel(model, r.scheduler),
+          r.scheduler,
         ),
       if (nai) ('CFG Rescale', _num(r.cfgRescale)),
       if (nai) ('Variety+', r.varietyPlus ? context.l10n.on : context.l10n.off),
@@ -179,29 +144,6 @@ class StyleRecipeTable extends StatelessWidget {
       ],
     );
   }
-}
-
-/// 采样器 / 调度器的显示名:Anima、Krea 存的是 id,对照表里取名字;NAI 存的
-/// 本来就是显示名。
-String _samplerLabel(String model, String id) =>
-    _optionLabel(switch (providerOfModel(model)) {
-      GenProvider.anima => animaSamplers,
-      GenProvider.krea => kreaSamplers,
-      GenProvider.nai => const [],
-    }, id);
-
-String _schedulerLabel(String model, String id) =>
-    _optionLabel(switch (providerOfModel(model)) {
-      GenProvider.anima => animaSchedulers,
-      GenProvider.krea => kreaSchedulers,
-      GenProvider.nai => const [],
-    }, id);
-
-String _optionLabel(List<AnimaOption> options, String id) {
-  for (final o in options) {
-    if (o.id == id) return o.label;
-  }
-  return id;
 }
 
 /// 这批画风里(按选择顺序)第一条带推荐参数、且对得上 [model] 的。

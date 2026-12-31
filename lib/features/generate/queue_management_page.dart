@@ -468,8 +468,6 @@ class _HistoryTile extends StatelessWidget {
 String _stageLabel(GenJobStage stage) => switch (stage) {
   GenJobStage.waiting => '等待资源',
   GenJobStage.preparing => '准备中',
-  GenJobStage.queued => '服务端排队',
-  GenJobStage.starting => '启动模型',
   GenJobStage.running => '生成中',
   GenJobStage.saving => '保存中',
 };

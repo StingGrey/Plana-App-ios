@@ -219,7 +219,6 @@ class TagTranslationService extends ChangeNotifier {
 }
 
 /// 按后端基址构造;基址变化即重建(与 tagCompletionProvider 同款)。
-/// 不需要 bot 会话 —— 端点是公开的,回写那一步已取消(见类文档)。
 final tagTranslationServiceProvider = Provider<TagTranslationService>((ref) {
   final base = ref.watch(backendBaseProvider).value ?? '';
   final s = TagTranslationService(

@@ -1,8 +1,6 @@
 /// 生成中止令牌(对齐 web 前端的 AbortController)。
 ///
-/// [abort] 触发所有已注册的钩子——直连生成关掉 HttpClient 连接、bot 生成停止
-/// 等待任务——各生成链路据此立即收手。生成控制器据 [aborted] 把中止和真正的
-/// 失败区分开:中止就静默回到空闲态,不弹错误。
+/// [abort] 触发所有已注册的中止钩子。控制器通过 [aborted] 区分取消与失败。
 class GenAbort {
   bool _aborted = false;
   final _hooks = <void Function()>[];

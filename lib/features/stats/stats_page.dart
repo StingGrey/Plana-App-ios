@@ -3,9 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/store/ui_prefs.dart';
 
-import '../../core/auth/auth_mode.dart';
-import '../../core/auth/bot_session_store.dart';
-import '../../core/net/backend_client.dart';
 import '../../core/store/app_stores.dart';
 import '../../core/theme/app_skin.dart';
 import '../../core/theme/app_theme.dart';
@@ -13,27 +10,14 @@ import '../generate/widgets/common.dart' show sharedAxisRoute;
 import 'day_detail_page.dart';
 import 'gallery_stats_page.dart';
 import 'key_ledger.dart';
-import 'platform_page.dart';
 import 'stats_breakdown.dart';
 import 'stats_charts.dart';
 import 'stats_period_bar.dart';
 import 'stats_providers.dart';
 import 'stats_widgets.dart';
-import 'wallet_page.dart';
 import '../../l10n/l10n.dart';
 
-/// 统计主页:右上角下拉切数据源(Bot 服务端 / 直连 Key 本机)。
-///
-/// 自上而下:粒度(日 / 周 / 月 / 年 / 自选)+ 翻页条(往前翻、点段名跳转)
-/// → 概览(张数 + 点数 + 较上期 + 可点可拖的趋势柱)→ 八格指标 → 明细分析
-/// (模型 / 画幅与参数 / 出图时段 / 点数去向 / 活跃日历 / 累计)→ 钱包、
-/// 全平台、图库分析入口。宽屏(iPad)明细卡排成两栏。
-///
-/// 数据:Bot 的本日 / 本周 / 本月合计与逐日走服务端汇总端点;别的段(今年、
-/// 往前翻的、自选的)服务端没有汇总口径,由逐笔 `/api/user/stats/calls` 自己
-/// 汇总(一次最多 1000 条,拿满就拆段重拉,见 [fetchAllCalls])。Key 全从本机
-/// 账本算:按天聚合覆盖全部留存的日子,逐笔明细只留最近
-/// [KeyLedgerStore.maxGens] 条 —— 分布样本不全时卡上注明,不把部分当整体。
+/// 按时间段展示本机账本和图库统计。
 class StatsPage extends ConsumerStatefulWidget {
   const StatsPage({super.key});
 
@@ -41,7 +25,6 @@ class StatsPage extends ConsumerStatefulWidget {
   ConsumerState<StatsPage> createState() => _StatsPageState();
 }
 
-/// 一屏要用的数,Bot / Key 两套数据源各自填进来,下面的卡只认这一份。
 class _StatsData {
   _StatsData({
     required this.byDay,
@@ -100,8 +83,6 @@ class _StatsData {
 }
 
 class _StatsPageState extends ConsumerState<StatsPage> {
-  late bool _bot;
-
   /// 粒度。**与平台页共用一份记忆**(今年 / 自选平台页没有,它按本月看)——
   /// 两页问的是同一件事:我习惯看多长时间。自选段不记,下次进来回到上次的粒度。
   late StatsSpan _span = switch (ref.read(uiPrefsProvider).statsRange) {
@@ -128,13 +109,6 @@ class _StatsPageState extends ConsumerState<StatsPage> {
 
   /// 模型分布按点数算(否则按张数)。
   bool _modelPts = false;
-
-  @override
-  void initState() {
-    super.initState();
-    // 默认跟当前接入方式;下拉可随时切看另一套
-    _bot = ref.read(authModeProvider).value != AuthMode.token;
-  }
 
   void _push(Widget page) => Navigator.of(context).push(sharedAxisRoute(page));
 
@@ -177,18 +151,9 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     _show(StatsPeriod.of(v, anchor), dir: 0);
   }
 
-  /// 最早能翻到哪天:Key 是本机账本最早有记录的那天;Bot 是全平台第一条记录
-  /// (拿不到就从 2023 年起 —— 空着的段照常显示「没有出图」)。
+  /// 账本中最早的记录日期。
   DateTime _floor(DateTime now) {
     final today = DateTime(now.year, now.month, now.day);
-    if (_bot) {
-      final first = DateTime.tryParse(
-        ref.read(platformAllProvider).value?.firstRecord ?? '',
-      );
-      return first == null
-          ? DateTime(2023)
-          : DateTime(first.year, first.month, first.day);
-    }
     final ledger = ref.read(appStoresProvider).ledger;
     var floor = today;
     for (final k in ledger.days.keys) {
@@ -219,54 +184,26 @@ class _StatsPageState extends ConsumerState<StatsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final session = ref.watch(botSessionProvider).value;
     final ledger = ref.watch(appStoresProvider).ledger;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(context.l10n.stats),
-        actions: [
-          _ModePill(
-            bot: _bot,
-            onChanged: (v) => setState(() {
-              _bot = v;
-              _picked = null;
-              _hourPicked = null;
-            }),
-          ),
-          const SizedBox(width: 14),
-        ],
-      ),
+      appBar: AppBar(title: Text(context.l10n.stats)),
       body: ListenableBuilder(
         listenable: ledger.rev,
         builder: (context, _) => LayoutBuilder(
           builder: (context, box) {
             final wide = box.maxWidth >= 720;
             final pad = wide ? 24.0 : 14.0;
-            return RefreshIndicator(
-              onRefresh: () async {
-                ref.invalidate(userStatsProvider);
-                ref.invalidate(userStatsAllProvider);
-                ref.invalidate(userDailyProvider);
-                ref.invalidate(walletSummaryProvider);
-                ref.invalidate(platformHourlyProvider);
-                ref.invalidate(windowUsageProvider);
-              },
-              child: ListView(
-                padding: EdgeInsets.fromLTRB(pad, 8, pad, 28),
-                children: [
-                  Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1180),
-                      // 换数据源整页重新错落入场;换范围只让数字和图形过渡
-                      child: KeyedSubtree(
-                        key: ValueKey(_bot),
-                        child: _body(context, wide, session != null),
-                      ),
-                    ),
+            return ListView(
+              padding: EdgeInsets.fromLTRB(pad, 8, pad, 28),
+              children: [
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1180),
+                    child: _body(context, wide),
                   ),
-                ],
-              ),
+                ),
+              ],
             );
           },
         ),
@@ -274,12 +211,11 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     );
   }
 
-  Widget _body(BuildContext context, bool wide, bool hasSession) {
+  Widget _body(BuildContext context, bool wide) {
     var order = 0;
     Widget s(Widget w) => StaggerIn(index: order++, child: w);
     final now = DateTime.now();
     final l10n = context.l10n;
-    if (_bot) ref.watch(platformAllProvider); // 最早能翻到哪天要用
 
     final seg = SegmentSwitch<StatsSpan>(
       items: [
@@ -321,20 +257,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
             children: [seg, const SizedBox(height: 8), bar],
           );
 
-    if (_bot && !hasSession) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          range,
-          const SizedBox(height: 14),
-          s(StatsCard(child: Text(context.l10n.notAvailableYet))),
-          const SizedBox(height: 12),
-          s(_entries(context, wide, hasSession)),
-        ],
-      );
-    }
-
-    final d = _bot ? _botData(now) : _keyData(now);
+    final d = _keyData(now);
     final series = _series(d, now);
     final cards = <Widget>[
       ..._sampleCards(context, d),
@@ -354,68 +277,8 @@ class _StatsPageState extends ConsumerState<StatsPage> {
         const SizedBox(height: 12),
         TwoColumn(wide: wide, children: [for (final c in cards) s(c)]),
         const SizedBox(height: 12),
-        s(_entries(context, wide, hasSession)),
+        s(_galleryEntry(context)),
       ],
-    );
-  }
-
-  // ── 数据 ────────────────
-
-  _StatsData _botData(DateTime now) {
-    final w = _period.window(now);
-    final usageAsync = ref.watch(windowUsageProvider(w));
-    final u = usageAsync.value;
-    final prev = ref.watch(windowUsageProvider(_period.prevWindow(now))).value;
-    final prevOk = prev != null && !prev.sample.truncated;
-    final allAsync = ref.watch(userStatsAllProvider);
-    final all = allAsync.value;
-    final uLoading = usageAsync.isLoading && u == null;
-
-    // 本日 / 本周 / 本月:合计走服务端汇总(权威、便宜);周 / 月的逐日也是。
-    // 其余的段全由逐笔汇总
-    final server = serverRangeOf(_period, now);
-    int? images = u?.images, pts = u?.pts, v5 = u?.v5, v5Pts = u?.v5Pts;
-    var totalsLoading = uLoading;
-    Map<String, (int, int)>? byDay = u?.byDay;
-    var seriesLoading = uLoading;
-    if (server != null) {
-      final stAsync = ref.watch(userStatsProvider(server));
-      final st = stAsync.value;
-      images = st?.imageCalls;
-      pts = st?.pointsSpent;
-      v5 = st?.v5Calls;
-      v5Pts = st?.v5Points;
-      totalsLoading = stAsync.isLoading;
-      if (server != 'today') {
-        final dailyAsync = ref.watch(userDailyProvider(server));
-        final daily = dailyAsync.value;
-        byDay = daily == null
-            ? null
-            : {for (final d in daily) d.date: (d.imageCalls, d.pointsSpent)};
-        seriesLoading = dailyAsync.isLoading && daily == null;
-      }
-    }
-
-    return _StatsData(
-      byDay: byDay,
-      byHour: u?.byHour,
-      seriesLoading: seriesLoading,
-      images: images,
-      pts: pts,
-      totalsLoading: totalsLoading,
-      prevImages: prevOk ? prev.images : null,
-      prevPts: prevOk ? prev.pts : null,
-      sample: u?.sample,
-      sampleLoading: uLoading,
-      free: u?.free,
-      avgPrice: u?.sample.breakdown.avgPtsPerPaid,
-      v5: v5,
-      v5Pts: v5Pts,
-      allImages: all?.imageCalls,
-      allPts: all?.pointsSpent,
-      allV5: all?.v5Calls,
-      allFree: null,
-      allLoading: allAsync.isLoading && all == null,
     );
   }
 
@@ -740,7 +603,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
               Expanded(
                 child: StatTile(
                   icon: Icons.toll_outlined,
-                  label: _bot ? l10n.stPointsSpent : l10n.estimatedSpend,
+                  label: l10n.estimatedSpend,
                   value: fmtInt(picked.pts),
                   suffix: l10n.stUnitPts,
                 ),
@@ -760,12 +623,8 @@ class _StatsPageState extends ConsumerState<StatsPage> {
             ] else ...[
               Expanded(
                 child: _DetailEntry(
-                  icon: _bot
-                      ? Icons.account_balance_wallet_outlined
-                      : Icons.toll_outlined,
-                  label: _bot
-                      ? DayDetailMode.points.botTitle
-                      : DayDetailMode.points.title,
+                  icon: Icons.toll_outlined,
+                  label: DayDetailMode.points.title,
                   value: n == null ? null : fmtInt(n),
                   unit: l10n.unitTxns,
                   loading: loading,
@@ -841,7 +700,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
       children: [
         MetricCard(
           icon: Icons.toll_outlined,
-          label: _bot ? l10n.stPointsSpent : l10n.estimatedSpend,
+          label: l10n.estimatedSpend,
           value: pts,
           suffix: l10n.stUnitPts,
           caption: d.prevPts == null
@@ -884,9 +743,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
           label: l10n.stFreeImages,
           value: d.free,
           suffix: l10n.unitImages,
-          caption: shareText(
-            share(d.free, _bot ? d.sample?.breakdown.total : images),
-          ),
+          caption: shareText(share(d.free, images)),
           loading: d.sampleLoading,
         ),
         MetricCard(
@@ -1101,11 +958,6 @@ class _StatsPageState extends ConsumerState<StatsPage> {
           Icons.brush_outlined,
           l10n.stImg2imgShare('${(b.img2img * 100 / b.total).round()}'),
         ),
-      if (_bot && b.total > 0)
-        (
-          Icons.face_retouching_natural,
-          l10n.stCharRefShare('${(b.withCharRefs * 100 / b.total).round()}'),
-        ),
     ];
 
     return SectionCard(
@@ -1284,7 +1136,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
       (l10n.stTotalImages, d.allImages, l10n.unitImages),
       (l10n.stTotalPts, d.allPts, l10n.stUnitPts),
       (l10n.v5Gens, d.allV5, l10n.unitImages),
-      if (!_bot) (l10n.stFreeImages, d.allFree, l10n.unitImages),
+      (l10n.stFreeImages, d.allFree, l10n.unitImages),
     ];
     return SectionCard(
       icon: Icons.all_inclusive,
@@ -1363,63 +1215,30 @@ class _StatsPageState extends ConsumerState<StatsPage> {
 
   // ── 入口 ────────────────
 
-  Widget _entries(BuildContext context, bool wide, bool hasSession) {
-    final items = <Widget>[
-      // 钱包(服务端计费)与全平台大盘都只对 Bot 有意义,Key 模式不列
-      if (_bot && hasSession) _walletEntry(context),
-      if (_bot) _platformEntry(context),
-      _EntryCard(
-        icon: Icons.bar_chart_outlined,
-        title: context.l10n.stGalleryEntry,
-        subWidget: Text(
-          context.l10n.stGalleryEntrySub,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: context.texts.labelSmall!.copyWith(
-            color: context.scheme.onSurfaceVariant,
-          ),
-        ),
-        onTap: () => _push(const GalleryStatsPage()),
+  Widget _galleryEntry(BuildContext context) => _EntryCard(
+    icon: Icons.bar_chart_outlined,
+    title: context.l10n.stGalleryEntry,
+    subWidget: Text(
+      context.l10n.stGalleryEntrySub,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: context.texts.labelSmall!.copyWith(
+        color: context.scheme.onSurfaceVariant,
       ),
-    ];
-    if (wide) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final (i, w) in items.indexed) ...[
-            if (i > 0) const SizedBox(width: 12),
-            Expanded(child: w),
-          ],
-        ],
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final (i, w) in items.indexed) ...[
-          if (i > 0) const SizedBox(height: 10),
-          w,
-        ],
-      ],
-    );
-  }
+    ),
+    onTap: () => _push(const GalleryStatsPage()),
+  );
 
-  /// 该格笔数:Key 数本机(计费生成 + 单笔操作);
-  /// Bot 数当天的钱包流水(与详情页同一 provider,进页时命中缓存)。
-  /// 拉取中 loading 为真 → 入口数值位显示骨架;拉不到 n 为 null → 「—」。
+  /// 当天有点数消耗的操作笔数。
   ({int? n, bool loading}) _billedCount(TrendPoint p) {
-    if (!_bot) {
-      final ledger = ref.read(appStoresProvider).ledger;
-      final key = KeyLedgerStore.dayKey(_dayOf(p));
-      return (
-        n:
-            ledger.gensForDay(key).where((g) => g.pts > 0).length +
-            ledger.opsForDay(key).length,
-        loading: false,
-      );
-    }
-    final day = ref.watch(dayDetailsProvider(_dayOf(p)));
-    return (n: day.value?.items.length, loading: day.isLoading);
+    final ledger = ref.read(appStoresProvider).ledger;
+    final key = KeyLedgerStore.dayKey(_dayOf(p));
+    return (
+      n:
+          ledger.gensForDay(key).where((g) => g.pts > 0).length +
+          ledger.opsForDay(key).length,
+      loading: false,
+    );
   }
 
   /// 选中格归属的那一天(小时格就是那天)。
@@ -1440,7 +1259,6 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     final day = _dayOf(picked);
     _push(
       DayDetailPage(
-        bot: _bot,
         day: day,
         label: day == DateTime(now.year, now.month, now.day)
             ? context.l10n.today
@@ -1452,7 +1270,6 @@ class _StatsPageState extends ConsumerState<StatsPage> {
 
   /// 当前这段的趋势柱:日档 24 小时、周 / 月 / 短的自选段逐日、年和长的自选段
   /// 逐月(见 [barUnitOf]、[bucketsOf])。逐日的数本来就只有「有记录的天」
-  /// (Bot 服务端 `stats/daily` 也是,源码 `all_days = sorted(set(...))`),
   /// 空档天在这里补 0,柱子才和日期对得上。
   List<TrendPoint> _series(_StatsData d, DateTime now) {
     final unit = barUnitOf(_period);
@@ -1496,105 +1313,6 @@ class _StatsPageState extends ConsumerState<StatsPage> {
           at: b.at,
         ),
     ];
-  }
-
-  /// 钱包入口(Bot)。
-  ///
-  /// 这里原来是两本账 ——「NAI 账单」(按月阶梯分摊)和「算力账单」(租卡 +
-  /// 视频按次实付);2026-10-18 起服务端并成了一个钱包,副行直接报余额。
-  Widget _walletEntry(BuildContext context) {
-    final scheme = context.scheme;
-    final async = ref.watch(walletSummaryProvider);
-    final w = async.value;
-    final style = context.texts.labelSmall!.copyWith(
-      color: scheme.onSurfaceVariant,
-    );
-    final Widget sub;
-    if (async.isLoading && w == null) {
-      sub = SkeletonText(
-        sample: '余额 ¥000.00',
-        style: context.texts.labelSmall!,
-        width: 84,
-      );
-    } else if (w == null) {
-      sub = Text('余额 · 流水 · 充值', style: style);
-    } else {
-      sub = Text.rich(
-        TextSpan(
-          children: [
-            const TextSpan(text: '余额 '),
-            TextSpan(
-              text: fmtFen(w.balanceFen, sign: false),
-              // 欠着钱标警示色:不点进去也该看得出来
-              style: w.owing
-                  ? TextStyle(color: scheme.error, fontWeight: FontWeight.w600)
-                  : null,
-            ),
-            if (w.pendingRentalCount > 0) const TextSpan(text: ' · 租卡进行中'),
-          ],
-        ),
-        style: style,
-      );
-    }
-    return _EntryCard(
-      icon: Icons.account_balance_wallet_outlined,
-      title: '钱包',
-      subWidget: sub,
-      onTap: () => _push(const WalletPage()),
-    );
-  }
-
-  Widget _platformEntry(BuildContext context) {
-    final scheme = context.scheme;
-    final heatAsync = ref.watch(platformHourlyProvider((HourlyKind.calls, 7)));
-    final heat = heatAsync.value;
-    // 副行三态(骨架 / 文案 / 热力条)高度不一,统一装进等高槽位
-    Widget sub;
-    if (heatAsync.isLoading && heat == null) {
-      sub = const SkeletonBox(width: 178, height: 8, radius: 3);
-    } else if (heat == null || heat.cells.isEmpty) {
-      sub = Text(
-        '当期指标 · 负载时段 · 平均耗时',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: context.texts.labelSmall!.copyWith(
-          color: scheme.onSurfaceVariant,
-        ),
-      );
-    } else {
-      final byHour = {for (final c in heat.cells) c.hour: c.avg};
-      final max = heat.cells.fold(0.0, (m, c) => c.avg > m ? c.avg : m);
-      sub = Row(
-        children: [
-          for (var h = 0; h < 24; h += 2)
-            Flexible(
-              child: Padding(
-                padding: const EdgeInsets.only(right: 2),
-                child: Container(
-                  width: 13,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: HeatCard.cellColor(
-                      scheme,
-                      max <= 0 ? 0 : (byHour[h] ?? 0) / max,
-                    ),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      );
-    }
-    return _EntryCard(
-      icon: Icons.public,
-      title: '全平台统计',
-      subWidget: SizedBox(
-        height: 16,
-        child: Align(alignment: Alignment.centerLeft, child: sub),
-      ),
-      onTap: () => _push(const PlatformPage()),
-    );
   }
 }
 
@@ -1709,71 +1427,6 @@ class _DetailEntry extends StatelessWidget {
               ],
             ),
         ],
-      ),
-    );
-  }
-}
-
-/// 右上角数据源下拉:当前值 + 展开箭头,菜单里两项带选中勾。
-class _ModePill extends StatelessWidget {
-  const _ModePill({required this.bot, required this.onChanged});
-
-  final bool bot;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = context.scheme;
-    PopupMenuItem<bool> item(bool isBot, IconData icon, String label) =>
-        PopupMenuItem(
-          value: isBot,
-          child: ListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(icon),
-            title: Text(label),
-            trailing: bot == isBot
-                ? Icon(Icons.check, size: 18, color: scheme.primary)
-                : null,
-          ),
-        );
-
-    return PopupMenuButton<bool>(
-      tooltip: context.l10n.dataSource,
-      position: PopupMenuPosition.under,
-      onSelected: onChanged,
-      itemBuilder: (_) => [
-        item(true, Icons.smart_toy_outlined, context.l10n.botAuth),
-        item(false, Icons.key, context.l10n.directKey),
-      ],
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(11, 6, 7, 6),
-        decoration: ShapeDecoration(
-          shape: StadiumBorder(side: BorderSide(color: scheme.outlineVariant)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              bot ? Icons.smart_toy_outlined : Icons.key,
-              size: 14,
-              color: scheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: 5),
-            Text(
-              bot ? 'Bot' : 'Key',
-              style: context.texts.labelMedium!.copyWith(
-                color: scheme.onSurface,
-              ),
-            ),
-            const SizedBox(width: 1),
-            Icon(
-              Icons.arrow_drop_down,
-              size: 18,
-              color: scheme.onSurfaceVariant,
-            ),
-          ],
-        ),
       ),
     );
   }

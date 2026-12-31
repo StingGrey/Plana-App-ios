@@ -55,7 +55,7 @@ double effectiveInpaintStrength(String displayModel, double strength) =>
 bool naiSupportsTransparency(String modelId) =>
     modelId.startsWith('nai-diffusion-5');
 
-/// UI 展示名 → NAI 采样器串(bot 模式构造 web 参数时复用同一映射)。
+/// UI 展示名 → NAI 采样器串。
 String naiSamplerId(String displaySampler) =>
     _samplerMap[displaySampler] ?? 'k_euler_ancestral';
 
@@ -93,7 +93,7 @@ typedef CharRefPayload = ({
   double fidelity,
 });
 
-/// 按模型能力与是否重绘过滤并规格化待发的角色参考(直连与 bot 线共用):
+/// 按模型能力与是否重绘过滤并规格化待发的角色参考:
 /// - 不支持的模型或重绘不支持(如 V5 重绘)返回空;
 /// - V4.5 下跳过 `costume`、降级 `character_mainoutfit -> character`、
 ///   `character&style_anyoutfit -> character&style`、钳制 strength 到 `0..1`;

@@ -26,7 +26,7 @@ void main() {
   group('GenModuleSettings', () {
     test('默认全启用,nai 组顺序为注册表顺序', () {
       const s = GenModuleSettings();
-      expect(s.orderOf(GenProvider.nai), naiDefault);
+      expect(s.order, naiDefault);
       for (final m in GenModule.values) {
         expect(s.isEnabled(m), isTrue);
       }
@@ -43,7 +43,7 @@ void main() {
         s.visibleFor('NAI 5.0 Full Medium'),
         isNot(contains(GenModule.charRef)),
       );
-      expect(s.orderOf(GenProvider.nai), contains(GenModule.charRef));
+      expect(s.order, contains(GenModule.charRef));
     });
 
     test('fromJson 容错:过滤未知项、去重、补齐缺失、读启用位', () {
@@ -53,7 +53,7 @@ void main() {
           'nai': ['img2img', 'ghost', 'img2img', 'vibe'],
         },
       });
-      expect(s.orderOf(GenProvider.nai), [
+      expect(s.order, [
         GenModule.img2img,
         GenModule.vibe,
         GenModule.character,
@@ -68,7 +68,7 @@ void main() {
       final s = GenModuleSettings.fromJson({
         'order': ['vibe', 'character'],
       });
-      expect(s.orderOf(GenProvider.nai), [
+      expect(s.order, [
         GenModule.vibe,
         GenModule.character,
         GenModule.charRef,
@@ -79,19 +79,17 @@ void main() {
     test('toJson/fromJson 往返一致', () {
       final a = GenModuleSettings(
         enabled: const {GenModule.charRef: false},
-        order: const {
-          GenProvider.nai: [
-            GenModule.vibe,
-            GenModule.img2img,
-            GenModule.character,
-            GenModule.charRef,
-          ],
-        },
+        order: const [
+          GenModule.vibe,
+          GenModule.img2img,
+          GenModule.character,
+          GenModule.charRef,
+        ],
       );
       final b = GenModuleSettings.fromJson(
         Map<String, dynamic>.from(a.toJson()),
       );
-      expect(b.orderOf(GenProvider.nai), a.orderOf(GenProvider.nai));
+      expect(b.order, a.order);
       for (final m in GenModule.values) {
         expect(b.isEnabled(m), a.isEnabled(m));
       }

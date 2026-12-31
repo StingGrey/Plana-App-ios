@@ -4,8 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/auth/bot_session_store.dart';
-import '../../core/net/backend_client.dart';
 import '../../core/store/ui_prefs.dart';
 import '../../core/theme/app_skin.dart';
 import '../../core/theme/app_theme.dart';
@@ -26,13 +24,11 @@ import '../online_gallery/online_gallery_page.dart';
 import '../shell/shell_state.dart';
 import 'codex/codex_view.dart';
 import 'artist_models.dart';
-import 'public_tags.dart';
 import 'tag_editor_page.dart';
 import 'tag_library.dart';
 import 'tag_models.dart';
 import 'widgets/category_sheets.dart';
 import 'widgets/category_tabs.dart';
-import 'widgets/scope_seg_tabs.dart';
 import 'widgets/tag_card.dart';
 import 'widgets/tag_filter_chips.dart';
 import 'widgets/tag_filter_sheet.dart';
@@ -54,8 +50,7 @@ typedef _Group = ({Widget? header, List<TagEntry> items});
 const _gap = 10.0;
 
 /// 灵感页:web Tag 管理器的移动端形态(底部 tab 常驻页,非弹窗)。
-/// 顶栏是分类页签,正文每个分类一页、左右滑切换;页里是搜索 + 我的/公共库
-/// 分段 + 标签筛选 + 网格,底部操作条在外层。
+/// 分类页面提供搜索、筛选和网格浏览，底部操作条由外层管理。
 class InspirationPage extends ConsumerStatefulWidget {
   const InspirationPage({super.key});
 
@@ -68,13 +63,13 @@ class _InspirationPageState extends ConsumerState<InspirationPage>
   /// 当前页签的分类;在法典页时停在进法典之前那一类。
   TagCategory _cat = TagCategory.character;
 
-  /// 当前在法典页。法典不属于 [TagCategory](无我的/公共库、无新建),
+  /// 法典页不属于 [TagCategory]，
   /// 故独立成一个模式位。
   bool _codex = false;
   static const _kCodexSel = '__codex__';
 
   /// 当前在在线画廊页。它固定排在所有页签最右(不进类别管理,不能藏、不能挪),
-  /// 和法典一样没有我的/公共库、新建与底栏。
+  /// 和法典一样没有新建与底栏。
   bool _gallery = false;
   static const _kGallerySel = '__gallery__';
 
@@ -85,11 +80,8 @@ class _InspirationPageState extends ConsumerState<InspirationPage>
   PageController? _pc;
   final _pagePos = ValueNotifier<double>(0);
 
-  /// 每分类已选 id(我的/公共库两 scope 共用一套,对齐 web selectionMap)。
+  /// 各分类选中的条目 ID。
   final Map<TagCategory, Set<String>> _selected = {};
-
-  /// 每分类当前停在哪个 scope(0 = 我的,1 = 公共库),底栏按它换动作。
-  final Map<TagCategory, int> _scopes = {};
 
   /// 批量操作进行中(禁重入)。
   bool _busy = false;
@@ -121,8 +113,6 @@ class _InspirationPageState extends ConsumerState<InspirationPage>
   @override
   bool get wantKeepAlive => true;
 
-  TagCategoryDef get _def => tagCategoryDef(_cat);
-
   Set<String> _selOf(TagCategory c) => _selected[c] ??= {};
 
   Set<String> get _sel => _selOf(_cat);
@@ -149,24 +139,8 @@ class _InspirationPageState extends ConsumerState<InspirationPage>
     });
   }
 
-  void _onScope(TagCategory c, int i) {
-    if (_scopes[c] == i) return;
-    setState(() => _scopes[c] = i);
-  }
-
-  // ---- 回填(语义对齐 web;app 编辑器无芯片协议,按约定插裸内容) ----
-
   List<TagEntry> _resolveSelected(TagLibraryState lib) {
-    final uid = ref.read(botSessionProvider).value?.botUserId;
-    final pub = ref.read(publicTagsProvider(_cat)).value;
-    final byId = {
-      for (final e in mergeMineTags(lib.of(_cat), uid, pub)) e.id: e,
-    };
-    if (pub != null) {
-      for (final e in pub) {
-        byId.putIfAbsent(e.id, () => e);
-      }
-    }
+    final byId = {for (final e in lib.of(_cat)) e.id: e};
     return [
       for (final id in _sel)
         if (byId[id] case final TagEntry e) e,
@@ -184,18 +158,6 @@ class _InspirationPageState extends ConsumerState<InspirationPage>
     await ref.read(tagLibraryProvider.notifier).markUsed(cat, [
       for (final e in used) e.id,
     ]);
-    // 公共画师串使用计数上报(fire-and-forget)
-    if (cat == TagCategory.artist) {
-      final session = ref.read(botSessionProvider).value;
-      if (session != null) {
-        final client = ref.read(backendClientProvider);
-        for (final e in used) {
-          if (e.id.startsWith('pub_') && e.publicId != null) {
-            unawaited(client.reportArtistUse(session.sessionId, e.publicId!));
-          }
-        }
-      }
-    }
     if (!mounted) return;
     if (_cat == cat) {
       setState(() => _sel.clear());
@@ -219,16 +181,13 @@ class _InspirationPageState extends ConsumerState<InspirationPage>
     final entries = _resolveSelected(lib);
     if (entries.isEmpty) return;
     final cap = maxCharactersOf(ref.read(generateProvider).params.model);
-    final pubPreview = publicPreviewsOf(
-      ref.read(publicTagsProvider(_cat)).value,
-    );
     final added = ref.read(generateProvider.notifier).addNamedCharactersFrom([
       for (final e in entries)
         (
           name: e.name,
           positive: e.positive,
           negative: e.negative,
-          avatar: tagPreviewOf(e, pubPreview),
+          avatar: e.previewUrl,
           source: e.id,
         ),
     ], disableExisting: ref.read(uiPrefsProvider).inspirationDisableCharacters);
@@ -471,16 +430,6 @@ class _InspirationPageState extends ConsumerState<InspirationPage>
     );
   }
 
-  Future<void> _collect(TagEntry e) async {
-    final ok = await ref.read(tagLibraryProvider.notifier).collect(e);
-    if (!mounted) return;
-    hintSnack(
-      context,
-      ok ? '已收藏到「我的」' : '已经收藏过了',
-      icon: ok ? Icons.favorite : Icons.info_outline,
-    );
-  }
-
   // ---- 批量操作(底栏第一层) ----
 
   Future<void> _runBatch(Future<void> Function() op) async {
@@ -521,44 +470,23 @@ class _InspirationPageState extends ConsumerState<InspirationPage>
   Future<void> _batchDelete(TagLibraryState lib) =>
       _deleteEntries(_resolveSelected(lib));
 
-  /// 删除条目:已发布的(created + publicId)连同公共库条目一并删。
+  /// 只从本机灵感库删除条目。
   Future<void> _deleteEntries(List<TagEntry> entries) async {
     if (entries.isEmpty) return;
-    final published = [
-      for (final e in entries)
-        if (e.origin == TagOrigin.created && e.publicId != null) e,
-    ];
     final one = entries.length == 1 ? entries.first : null;
     final ok = await confirmDeleteTagEntries(context, entries);
     if (!ok || !mounted) return;
     await _runBatch(() async {
       final notifier = ref.read(tagLibraryProvider.notifier);
-      final client = ref.read(backendClientProvider);
-      final session = ref.read(botSessionProvider).value;
       var done = 0, failed = 0;
       for (final e in entries) {
         try {
-          if (e.origin == TagOrigin.created &&
-              e.publicId != null &&
-              session != null) {
-            try {
-              if (_cat == TagCategory.character) {
-                await client.deletePublicOc(session.sessionId, e.publicId!);
-              } else {
-                await client.deletePublicArtist(session.sessionId, e.publicId!);
-              }
-            } on BackendException catch (err) {
-              // 公共条目早被删了(404):当作已删,接着删本地副本
-              if (err.status != 404) rethrow;
-            }
-          }
           await notifier.remove(e.id);
           done++;
         } catch (_) {
           failed++;
         }
       }
-      if (published.isNotEmpty) ref.invalidate(publicTagsProvider(_cat));
       if (!mounted) return;
       setState(() => _sel.clear());
       hintSnack(
@@ -573,67 +501,18 @@ class _InspirationPageState extends ConsumerState<InspirationPage>
     });
   }
 
-  /// 批量收藏(公共库 scope)。
-  Future<void> _batchCollect(TagLibraryState lib) async {
-    final entries = _resolveSelected(lib);
-    if (entries.isEmpty) return;
-    await _runBatch(() async {
-      final notifier = ref.read(tagLibraryProvider.notifier);
-      var added = 0;
-      for (final e in entries) {
-        if (await notifier.collect(e)) added++;
-      }
-      if (!mounted) return;
-      setState(() => _sel.clear());
-      hintSnack(
-        context,
-        added == entries.length ? '已收藏 $added 项' : '已收藏 $added 项(其余已在库中)',
-        icon: Icons.favorite,
-      );
-    });
-  }
-
-  /// 批量收藏到指定标签(公共库 scope):未在「我的」中的先收藏,再统一打上所选标签。
-  Future<void> _batchCollectWithTag(TagLibraryState lib) async {
-    final entries = _resolveSelected(lib);
-    if (entries.isEmpty) return;
-    final tag = await pickTagSheet(context, ref, _cat, title: '添加到我的标签');
-    if (tag == null || !mounted) return;
-    await _runBatch(() async {
-      final myUserId = ref.read(botSessionProvider).value?.botUserId;
-      final r = await ref
-          .read(tagLibraryProvider.notifier)
-          .collectWithTag(_cat, entries, tag, myUserId: myUserId);
-      if (!mounted) return;
-      setState(() => _sel.clear());
-      final msg = switch (r.tagged) {
-        0 => '所选项已在「$tag」中',
-        final n when n == entries.length => '已添加 $n 项到「$tag」',
-        final n => '已添加 $n 项到「$tag」(其余已有该标签)',
-      };
-      hintSnack(context, msg, icon: Icons.sell_outlined);
-    });
-  }
-
   // ---- 底部操作条 ----
 
   /// 角色模块对当前模型是否可见 —— 决定「加入角色」这个去处存不存在。
-  /// anima 下 NAI 四件套整组收走(角色卡都不渲染),此时加进去的角色既不进
-  /// 载荷也看不见,只会把提示词计数顶大,是个纯幽灵动作,故收起按钮。
   bool get _charModuleOn {
     final model = ref.watch(generateProvider.select((s) => s.params.model));
     final ms = ref.watch(genModulesProvider).value ?? const GenModuleSettings();
     return ms.isVisibleFor(GenModule.character, model);
   }
 
-  /// 多选底栏(一行):
-  /// - 我的:✕ 取消 · 标签 · 删除 · 添加
-  /// - 公共库:✕ 取消 · 收藏 · 标签 · 添加
-  /// 「添加」:角色加成角色卡;角色模块不可见时(anima 等)和其余分类一样
-  /// 拼进主提示词。
+  /// 角色模块可见时添加为角色卡，其他情况拼进主提示词。
   Widget _selectionBar(ColorScheme scheme, TagLibraryState lib) {
     final n = _sel.length;
-    final publicScope = _def.hasPublic && _scopes[_cat] == 1;
     final asCharacters = _cat == TagCategory.character && _charModuleOn;
     return SelectionBar(
       visible: n > 0,
@@ -642,32 +521,18 @@ class _InspirationPageState extends ConsumerState<InspirationPage>
       safeArea: false,
       onClear: () => setState(() => _sel.clear()),
       actions: [
-        if (publicScope) ...[
-          SelectionIconButton(
-            icon: Icons.favorite_border,
-            tooltip: context.l10n.favoriteAction,
-            onTap: _busy ? null : () => _batchCollect(lib),
-          ),
-          SelectionIconButton(
-            icon: Icons.sell_outlined,
-            tooltip: context.l10n.kindTag,
-            onTap: _busy ? null : () => _batchCollectWithTag(lib),
-          ),
-        ] else
-          SelectionIconButton(
-            icon: Icons.sell_outlined,
-            tooltip: context.l10n.kindTag,
-            onTap: _busy ? null : () => _batchTag(lib),
-          ),
+        SelectionIconButton(
+          icon: Icons.sell_outlined,
+          tooltip: context.l10n.kindTag,
+          onTap: _busy ? null : () => _batchTag(lib),
+        ),
       ],
-      destructive: publicScope
-          ? null
-          : SelectionIconButton(
-              icon: Icons.delete_outline,
-              tooltip: context.l10n.delete,
-              color: scheme.error,
-              onTap: _busy ? null : () => _batchDelete(lib),
-            ),
+      destructive: SelectionIconButton(
+        icon: Icons.delete_outline,
+        tooltip: context.l10n.delete,
+        color: scheme.error,
+        onTap: _busy ? null : () => _batchDelete(lib),
+      ),
       primary: FilledButton.icon(
         onPressed: () =>
             asCharacters ? _confirmAsCharacters(lib) : _confirmToPrompt(lib),
@@ -679,8 +544,7 @@ class _InspirationPageState extends ConsumerState<InspirationPage>
   }
 }
 
-/// 一个分类的正文:搜索 + 我的/公共库分段 + 标签筛选 + 网格。每页各记各的
-/// 搜索、筛选、分段与列数;选择与批量动作在外层 [_InspirationPageState]。
+/// 各分类分别保存搜索、筛选和列数，选择与批量动作由外层管理。
 class _CategoryPage extends ConsumerStatefulWidget {
   const _CategoryPage({super.key, required this.cat, required this.host});
 
@@ -698,16 +562,7 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
         PinchColumnsMixin {
   TagCategory get _cat => widget.cat;
 
-  late final TabController _tab = TabController(length: 2, vsync: this);
-  late final _mineScroll = MemoScrollController.keyed(
-    () => _scrollKey(_cat, false),
-  );
-  late final _pubScroll = MemoScrollController.keyed(
-    () => _scrollKey(_cat, true),
-  );
-
-  /// 公共库里点开过原图的打码条目,本次运行内一直显示原图。
-  final _revealed = <String>{};
+  late final _mineScroll = MemoScrollController.keyed(() => _scrollKey(_cat));
 
   /// 各组的瀑布流比例表,挂在这一组的条目列表上。瀑布流几何按比例表对象缓存
   /// (见 [MasonryGridDelegate]),捏合过渡每帧重建网格时要拿到同一个对象才命中;
@@ -728,40 +583,17 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
   /// 可以同时生效(「收藏的 + 标了 NAI 5 的」)。
   String? _modelFilter;
 
-  /// 作者筛选:null=全部;其余是条目的归属键(QQ 号,存量数据可能是个名字串)。
-  /// 角色/画风(有公共库的两类)都吃这一维,与 [_modelFilter] 同样正交。
   String? _authorFilter;
-
-  /// 作者目录(QQ 号 → 昵称)。build 时从 [tagAuthorNamesProvider] 取一份存下来,
-  /// 好让 [_matches] 这些深处的过滤函数不必层层传参;取不到就是空表(显示 QQ 号)。
-  Map<String, String> _authorNames = const {};
 
   /// 排序档;null = 该分类原本的排法。
   TagSort? _sortOverride;
 
   TagSort get _sortMode => _sortOverride ?? defaultTagSort(_cat);
 
-  int _tabIndex = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    // 只在整数位变化时 setState(筛选行随 scope 显隐)。
-    _tab.animation!.addListener(() {
-      final i = _tab.animation!.value.round();
-      if (i != _tabIndex && mounted) {
-        setState(() => _tabIndex = i);
-        widget.host._onScope(_cat, i);
-      }
-    });
-  }
-
   @override
   void dispose() {
     _searchDebounce?.cancel();
-    _tab.dispose();
     _mineScroll.dispose();
-    _pubScroll.dispose();
     super.dispose();
   }
 
@@ -772,19 +604,14 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
 
   Set<String> get _sel => widget.host._selOf(_cat);
 
-  static String _revealKey(TagEntry e) => '${e.category.name}/${e.id}';
-
   @override
   Widget build(BuildContext context) {
     super.build(context);
     final lib = ref.watch(tagLibraryProvider).value ?? const TagLibraryState();
-    _authorNames = ref.watch(tagAuthorNamesProvider).value ?? const {};
     return _tagBody(context.scheme, lib, _def);
   }
 
-  /// 滚动记忆的账本 key:每个分类的两个 scope 各记各的。
-  String _scrollKey(TagCategory c, bool pub) =>
-      'inspiration.${c.name}.${pub ? 'public' : 'mine'}';
+  String _scrollKey(TagCategory c) => 'inspiration.${c.name}.mine';
 
   // ---- 双指捏合改列数(见 PinchColumnsMixin) ----
 
@@ -811,8 +638,7 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
   int get maxGridColumns => _def.previewAspect > 1 ? 3 : 4;
 
   @override
-  ScrollController get pinchScrollController =>
-      _def.hasPublic && _tabIndex == 1 ? _pubScroll : _mineScroll;
+  ScrollController get pinchScrollController => _mineScroll;
 
   @override
   void onGridColumnsChanged(int cols) {
@@ -842,16 +668,13 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
       ...e.tags,
     ].join('\u0000').toLowerCase();
     return hay.contains(q) ||
-        // 作者:昵称和 QQ 号都算命中,搜索框里输哪个都能找到他发的东西。
-        // ⚠ QQ 号要 5 位起才比 —— 画风名本身就是 A1..Z99 这种编号,再让「5」
-        //   去撞每个作者的号码,一搜就是满屏不相干的串。
         (author != null &&
             author.isNotEmpty &&
-            ((q.length >= 5 && has(author)) ||
-                has(_authorNames[author] ?? '')));
+            (!RegExp(r'^\d+$').hasMatch(author) || q.length >= 5) &&
+            has(author));
   }
 
-  /// 作者筛选。归属键为空的条目(纯本地 / 公共库里的无主老数据)不属于任何人,
+  /// 作者筛选。归属键为空的条目(纯本地 / 无主老数据)不属于任何人,
   /// 筛作者时一律不出现。
   List<TagEntry> _byAuthor(List<TagEntry> list) => _authorFilter == null
       ? list
@@ -868,36 +691,10 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
     return lib.knownTags(_cat).contains(f) ? f : null;
   }
 
-  /// 「我的」的完整来源 = 本地条目 + 公共库里我发布的(本地没副本的补进来,
-  /// 标 created;对齐 web mineAll)。归属判定优先 owner_id,与服务端一致。
-  List<TagEntry> _mineAll(TagLibraryState lib) {
-    if (!_def.hasPublic) return lib.of(_cat);
-    final uid = ref.watch(botSessionProvider).value?.botUserId;
-    final pub = ref.watch(publicTagsProvider(_cat)).value;
-    final key = (lib, uid, pub, _cat);
-    final hit = _mineMemo;
-    if (hit != null &&
-        identical(hit.key.$1, lib) &&
-        hit.key.$2 == uid &&
-        identical(hit.key.$3, pub) &&
-        hit.key.$4 == _cat) {
-      return hit.list;
-    }
-    final list = mergeMineTags(lib.of(_cat), uid, pub);
-    _mineMemo = (key: key, list: list);
-    return list;
-  }
-
-  ({
-    (TagLibraryState, String?, List<TagEntry>?, TagCategory) key,
-    List<TagEntry> list,
-  })?
-  _mineMemo;
-
   List<TagEntry> _mineList(TagLibraryState lib) {
     final q = _search.trim().toLowerCase();
     var list = [
-      for (final e in _mineAll(lib))
+      for (final e in lib.of(_cat))
         if (_matches(e, q)) e,
     ];
     final filter = _validFilter(lib);
@@ -924,17 +721,6 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
           for (final e in list)
             if (matchesArtistModelFilter(e.models, _modelFilter)) e,
         ];
-
-  List<TagEntry> _publicList(List<TagEntry> all) {
-    final q = _search.trim().toLowerCase();
-    final list = [
-      for (final e in all)
-        if (_matches(e, q)) e,
-    ];
-    final out = _byAuthor(_byModel(list));
-    _sort(out);
-    return out;
-  }
 
   void _sort(List<TagEntry> list) {
     switch (_sortMode) {
@@ -994,8 +780,9 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
                       contentPadding: EdgeInsets.zero,
                       // 「作者 / 适用模型 / 排序」挂在搜索框里:它们和下面的标签筛选是
                       // 正交维度,塞进同一条 chip 行会让人以为是同一组单选。
-                      // 只给有公共库的两类(角色/画风)—— 场景/其他的条目全是自己的。
-                      suffixIcon: def.hasPublic ? _filterButton(scheme) : null,
+                      suffixIcon: def.supportsFilters
+                          ? _filterButton(scheme)
+                          : null,
                       suffixIconConstraints: const BoxConstraints(
                         minWidth: 0,
                         maxWidth: 130,
@@ -1005,33 +792,14 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
                   ),
                 ),
               ),
-              if (def.hasPublic) ...[
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 132,
-                  child: ScopeSegTabs(
-                    controller: _tab,
-                    mineCount: _mineAll(lib).length,
-                    compact: true,
-                  ),
-                ),
-              ],
             ],
           ),
         ),
-        if (_tabIndex == 0 || !def.hasPublic) _filterChips(lib),
+        _filterChips(lib),
         Expanded(
           // 禁 TabBarView 横滑:横滑手势留给 shell PageView 切底部 tab
           // (与场景/其他分类行为一致),scope 切换走分段控件点按。
-          child: pinchLayer(
-            child: def.hasPublic
-                ? TabBarView(
-                    controller: _tab,
-                    physics: const NeverScrollableScrollPhysics(),
-                    children: [_mineTab(lib), _publicTab(lib)],
-                  )
-                : _mineTab(lib),
-          ),
+          child: pinchLayer(child: _mineTab(lib)),
         ),
       ],
     );
@@ -1049,7 +817,7 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
   }
 
   /// 作者的显示名:查得到昵称就显示昵称,查不到就是那串 QQ 号。
-  String _authorLabel(String id) => _authorNames[id] ?? id;
+  String _authorLabel(String id) => id;
 
   /// 漏斗里的两维有没有在筛(空列表的说法要跟着变:是"没匹配上"而不是"库是空的")。
   bool get _narrowed => _authorFilter != null || _modelFilter != null;
@@ -1125,20 +893,11 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
   }
 
   Future<void> _pickFilters() async {
-    // 候选作者只从**当前 scope 里真有的条目**上点:公共 tab 数公共库、我的 tab
-    // 数我的那些,免得补全里列出一串在这个列表里根本搜不到的人。
     final lib = ref.read(tagLibraryProvider).value ?? const TagLibraryState();
-    final pub = ref.read(publicTagsProvider(_cat)).value;
-    final scope = _tabIndex == 1 && _def.hasPublic
-        ? (pub ?? const <TagEntry>[])
-        : mergeMineTags(
-            lib.of(_cat),
-            ref.read(botSessionProvider).value?.botUserId,
-            pub,
-          );
+    final scope = lib.of(_cat);
     final picked = await showTagFilterSheet(
       context,
-      authors: collectTagAuthors(scope, _authorNames),
+      authors: collectTagAuthors(scope, const {}),
       current: (author: _authorFilter, model: _modelFilter, sort: _sortMode),
       // 适用模型只有画风有;角色那张表就少这一节。
       hasModels: _cat == TagCategory.artist,
@@ -1161,7 +920,7 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
     edge: _kEdge,
   );
 
-  // ---- 我的 / 公共库 ----
+  // ---- 本机灵感库 ----
 
   Widget _mineTab(TagLibraryState lib) {
     final list = _mineList(lib);
@@ -1183,9 +942,9 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
     // 那栏,收藏来的归原作者,「我收藏了谁的东西」一眼能看出来)
     if (_sortMode == TagSort.author) {
       final groups = _authorGroups(list);
-      return _railWrap(groups, _mineScroll, _grid(groups, _mineScroll, false));
+      return _railWrap(groups, _mineScroll, _grid(groups, _mineScroll));
     }
-    // 自建/我发布的在上,公共库收藏来的单独一组在下(对齐 web)
+    // 收藏的副本单独分组。
     final mine = [
       for (final e in list)
         if (e.origin != TagOrigin.favorited) e,
@@ -1195,7 +954,7 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
         if (e.origin == TagOrigin.favorited) e,
     ];
     // 只有一组、条数又已经写在分段上时不出区头
-    final headed = (mine.isNotEmpty && fav.isNotEmpty) || !_def.hasPublic;
+    final headed = (mine.isNotEmpty && fav.isNotEmpty) || !_def.supportsFilters;
     final groups = <_Group>[
       if (mine.isNotEmpty)
         (
@@ -1221,77 +980,7 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
           items: fav,
         ),
     ];
-    return _railWrap(groups, _mineScroll, _grid(groups, _mineScroll, false));
-  }
-
-  Widget _publicTab(TagLibraryState lib) {
-    final async = ref.watch(publicTagsProvider(_cat));
-    // 骨架 → 内容之间淡入淡出,不硬切
-    return AnimatedSwitcher(
-      duration: Motion.medium,
-      child: KeyedSubtree(
-        key: ValueKey(
-          async.isLoading
-              ? 'sk'
-              : async.hasError
-              ? 'err'
-              : 'data',
-        ),
-        child: _publicContent(async),
-      ),
-    );
-  }
-
-  Widget _publicContent(AsyncValue<List<TagEntry>> async) {
-    return async.when(
-      loading: () => pinchBuilder(
-        (_) => _SkeletonGrid(aspect: _cardAspect, cols: gridColumns),
-      ),
-      error: (e, _) {
-        // 会话过期后端回 401/403,与无会话同样按暂未开放显示,
-        // 别让人困在「重试永远失败」里。
-        final needBot =
-            (e is StateError && e.message == 'need-bot') ||
-            (e is BackendException && (e.status == 401 || e.status == 403));
-        if (needBot) return _empty(context.l10n.publicLibUnavailable);
-        return _empty('公共库加载失败', action: ('重试', _reloadPublic));
-      },
-      data: (all) {
-        final list = _publicList(all);
-        if (list.isEmpty) {
-          return RefreshIndicator(
-            onRefresh: () async => _reloadPublic(),
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              children: [
-                SizedBox(
-                  height: 320,
-                  child: _empty(
-                    _search.isNotEmpty || _narrowed
-                        ? '没有匹配的${_def.label}'
-                        : '公共库暂无内容',
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
-        final groups = _sortMode == TagSort.author
-            ? _authorGroups(list)
-            : <_Group>[(header: null, items: list)];
-        return RefreshIndicator(
-          onRefresh: () async => _reloadPublic(),
-          child: _railWrap(groups, _pubScroll, _grid(groups, _pubScroll, true)),
-        );
-      },
-    );
-  }
-
-  /// 下拉刷新 / 重试:公共库和作者目录一起重来 —— 只刷条目的话,新作者的
-  /// 昵称要等下次冷启动才补得上,列表里会先冒出一串光秃秃的 QQ 号。
-  void _reloadPublic() {
-    ref.invalidate(publicTagsProvider(_cat));
-    ref.invalidate(tagAuthorNamesProvider);
+    return _railWrap(groups, _mineScroll, _grid(groups, _mineScroll));
   }
 
   /// 按作者切组:一个作者一栏,条目多的在前;没署名的老数据兜底成「未认领」
@@ -1317,7 +1006,7 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
         (
           header: _sectionHeader(
             Icons.account_circle_outlined,
-            authorDisplay(id, _authorNames),
+            authorDisplay(id, const {}),
             byAuthor[id]!.length,
           ),
           items: byAuthor[id]!,
@@ -1448,11 +1137,7 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
   List<double> _aspectsOf(List<TagEntry> items) =>
       _aspectMemo[items] ??= [for (final e in items) _entryAspect(e)];
 
-  Widget _grid(List<_Group> groups, ScrollController ctrl, bool isPublic) {
-    final pubPreview = publicPreviewsOf(
-      ref.read(publicTagsProvider(_cat)).value,
-    );
-    // 分组、预览表在外面算好;捏合与过渡只重建下面这一块(见 pinchBuilder)
+  Widget _grid(List<_Group> groups, ScrollController ctrl) {
     return pinchBuilder((_) {
       // 远端预览按**落定**列数下的格宽解码(gridColumns 在换档过渡中是起点那一档)。
       // 不给的话 RemoteImage 按实时格宽解码,过渡那几百毫秒里每一帧都是一路新解码。
@@ -1464,7 +1149,7 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
       // 两档之间插值,回头再用 SliverLayoutBuilder 量实宽会慢一档,落位就抖。
       return CustomScrollView(
         // 换分类 / 分段即换一份列表,从各自的滚动账上落位
-        key: ValueKey(_scrollKey(_cat, isPublic)),
+        key: ValueKey(_scrollKey(_cat)),
         controller: ctrl,
         physics: pinchPhysics(const AlwaysScrollableScrollPhysics()),
         slivers: [
@@ -1492,12 +1177,7 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
                 ),
                 delegate: SliverChildBuilderDelegate((context, i) {
                   final e = g.items[i];
-                  // 打码的公共条目:第一下点开原图,之后才是选择
-                  final masked =
-                      isPublic &&
-                      e.mosaic &&
-                      !_revealed.contains(_revealKey(e));
-                  final preview = tagPreviewOf(e, pubPreview);
+                  final preview = e.previewUrl;
                   return TagCard(
                     key: ValueKey(e.id),
                     entry: e,
@@ -1505,11 +1185,8 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
                     decodeWidth: decodeW,
                     selected: _sel.contains(e.id),
                     showCheck: _sel.isNotEmpty,
-                    mosaic: masked,
-                    onTap: masked
-                        ? () => setState(() => _revealed.add(_revealKey(e)))
-                        : () => widget.host._toggle(_cat, e),
-                    onLift: (r) => _lift(e, r, preview, isPublic, masked),
+                    onTap: () => widget.host._toggle(_cat, e),
+                    onLift: (r) => _lift(e, r, preview),
                   );
                 }, childCount: g.items.length),
               ),
@@ -1526,9 +1203,7 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
   Widget _railWrap(List<_Group> groups, ScrollController ctrl, Widget child) {
     final total = groups.fold(0, (n, g) => n + g.items.length);
     if (!_def.alphabetRail || _sortMode != TagSort.number || total < 12) {
-      final publicArtist =
-          _cat == TagCategory.artist && identical(ctrl, _pubScroll);
-      return publicArtist ? child : FastScrollHandle(child: child);
+      return FastScrollHandle(child: child);
     }
     // 用 Set 去重:'#' 桶(数字开头排最前、CJK 排最后)可能不相邻,
     // 只留首次出现,跳转恒到首个。
@@ -1585,34 +1260,23 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
 
   /// 长按卡片:抬起 + 菜单。我的:编辑 / 复制 / 查看提示词 / 删除;
   /// 公共:查看提示词 / 复制 / 收藏。
-  Future<void> _lift(
-    TagEntry e,
-    Rect from,
-    String? preview,
-    bool isPublic,
-    bool masked,
-  ) async {
+  Future<void> _lift(TagEntry e, Rect from, String? preview) async {
     final action = await showLiftMenu<String>(
       context,
       from: from,
       // 瀑布流里每张卡比例各异,抬起的预览按这张卡自己的来
       aspect: _entryAspect(e),
-      preview: TagCardPreview(url: preview, name: e.name, mosaic: masked),
+      preview: TagCardPreview(url: preview, name: e.name),
       actions: [
-        if (!isPublic)
-          (icon: Icons.edit_outlined, label: context.l10n.edit, value: 'edit'),
+        (icon: Icons.edit_outlined, label: context.l10n.edit, value: 'edit'),
         (icon: Icons.notes, label: context.l10n.viewPrompt, value: 'detail'),
         (icon: Icons.copy, label: context.l10n.copyPrompt, value: 'copy'),
-        if (isPublic)
-          (icon: Icons.favorite_border, label: '收藏', value: 'collect'),
       ],
-      danger: isPublic
-          ? null
-          : (
-              icon: Icons.delete_outline,
-              label: context.l10n.delete,
-              value: 'delete',
-            ),
+      danger: (
+        icon: Icons.delete_outline,
+        label: context.l10n.delete,
+        value: 'delete',
+      ),
     );
     if (!mounted) return;
     switch (action) {
@@ -1628,8 +1292,6 @@ class _CategoryPageState extends ConsumerState<_CategoryPage>
         if (mounted) {
           hintSnack(context, context.l10n.promptCopied, icon: Icons.copy);
         }
-      case 'collect':
-        await widget.host._collect(e);
       case 'delete':
         await widget.host._deleteEntries([e]);
     }
@@ -1655,75 +1317,6 @@ class _KeepAliveState extends State<_KeepAlive>
   Widget build(BuildContext context) {
     super.build(context);
     return widget.child;
-  }
-}
-
-// ---- 卡片 ----
-
-/// 公共库加载态:骨架网格(卡片形状 + 呼吸微光),比干等一个转圈更有"内容在来"。
-class _SkeletonGrid extends StatefulWidget {
-  const _SkeletonGrid({required this.aspect, required this.cols});
-
-  final double aspect;
-
-  /// 当前列数。跟着捏合那档走,骨架与随后的内容列数一致、不跳位。
-  final int cols;
-
-  @override
-  State<_SkeletonGrid> createState() => _SkeletonGridState();
-}
-
-class _SkeletonGridState extends State<_SkeletonGrid>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1100),
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // 减弱动态效果时停在半亮,不呼吸
-    _c.loopUnlessReduced(context, reverse: true);
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = context.scheme;
-    // 列数不在这儿按宽度现推:骨架与随后的内容必须同列,否则淡入淡出那一下
-    // 整片格子会跳一次位。捏合换档时外面用 pinchBuilder 把 cols 一起送进来。
-    final count = widget.cols * 3;
-    return GridView.custom(
-      gridDelegate: MasonryGridDelegate(
-        crossAxisCount: widget.cols,
-        mainAxisSpacing: _gap,
-        crossAxisSpacing: _gap,
-        aspects: [for (var i = 0; i < count; i++) widget.aspect],
-      ),
-      padding: const EdgeInsets.fromLTRB(_kEdge, 6, _kEdge, 16),
-      physics: const NeverScrollableScrollPhysics(),
-      childrenDelegate: SliverChildBuilderDelegate(
-        (context, i) => FadeTransition(
-          opacity: Tween(
-            begin: .35,
-            end: .7,
-          ).animate(CurvedAnimation(parent: _c, curve: Curves.easeInOut)),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: context.raisedFill(scheme.surfaceContainerHighest),
-              borderRadius: BorderRadius.circular(16),
-            ),
-          ),
-        ),
-        childCount: count,
-      ),
-    );
   }
 }
 

@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:plana_app/core/auth/auth_mode.dart';
 import 'package:plana_app/core/net/anlas_provider.dart';
 import 'package:plana_app/core/net/nai_client.dart';
 import 'package:plana_app/core/store/app_stores.dart';
@@ -25,11 +24,6 @@ final _png = Uint8List.fromList([
   0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, //
   0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ]);
-
-class _TokenMode extends AuthModeNotifier {
-  @override
-  Future<AuthMode?> build() async => AuthMode.token;
-}
 
 class _PrimedSettings extends GenSettingsNotifier {
   @override
@@ -57,7 +51,6 @@ void main() {
       ProviderScope(
         overrides: [
           appStoresProvider.overrideWithValue(AppStores.ephemeral()),
-          authModeProvider.overrideWith(_TokenMode.new),
           genSettingsProvider.overrideWith(_PrimedSettings.new),
           anlasProvider.overrideWith(_NoAnlas.new),
         ],

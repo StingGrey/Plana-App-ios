@@ -98,7 +98,7 @@ class AssistantSettings {
     this.prefixPrompt = '',
   });
 
-  /// 前置提示词的字数上限:它跟着规则一起进系统提示,规则本身已经卡在后端通道上限以内。
+  /// 前置提示词的字数上限。
   static const prefixPromptMax = 2000;
 
   /// 失败重试 / 拒绝重试的默认次数与上限。0 = 关。
@@ -107,10 +107,6 @@ class AssistantSettings {
   static const retriesMax = 5;
 
   /// 上下文轮数的默认值、可调范围与步长。
-  ///
-  /// 默认 20 与 bot 的历史窗口一样。上界 200 落在后端模型通道收的消息条数以内
-  /// (`CHANNEL_MESSAGES_MAX`):走后端渠道时 token 是服务端付的,拉满一个请求光历史
-  /// 就三万多。自定义接口那条也按同一个上限走。
   ///
   /// 十轮一档:两百轮的范围,一轮一轮地按太碎。
   static const historyTurnsDefault = 20;

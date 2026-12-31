@@ -9,7 +9,7 @@ import 'platform_support.dart';
 
 /// iOS 后台收尾时间。
 ///
-/// iOS 切走 App 后几秒内就把进程挂起,在途的 NAI 流 / 后端 WebSocket 当场断掉 ——
+/// iOS 切走 App 后几秒内就把进程挂起,在途的 NAI 流 当场断掉 ——
 /// 请求多半已经受理扣点,结果却拿不回来。向系统申请一段后台时间(通常几十秒),
 /// 够把在跑的这张收完、落盘。**只是收尾,不是保活**:时间到了系统照样挂起
 /// (原生侧届时自动交还,见 tool/ios/SceneDelegate.swift 的 BackgroundTaskBridge)。

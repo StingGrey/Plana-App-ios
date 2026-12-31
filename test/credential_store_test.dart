@@ -1,12 +1,10 @@
 import 'dart:io';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:plana_app/core/auth/auth_mode.dart';
 import 'package:plana_app/core/auth/credential_store.dart';
-import 'package:plana_app/core/store/app_stores.dart';
+
 import 'package:plana_app/core/store/prefs_store.dart';
 
 /// 加密存储留不住数据的机型(每次冷启动整份被清)要改存
@@ -43,7 +41,7 @@ void main() {
     final p = await boot();
     await p.write(key: CredentialStore.canaryKey, value: 'abc');
     await p.write(key: 'gen_settings', value: primed);
-    await p.write(key: kAuthModeKey, value: 'token');
+    await p.write(key: 'auth_mode', value: 'token');
     return p;
   }
 
@@ -91,28 +89,33 @@ void main() {
     expect(again.takeLostNotice(), isFalse);
   });
 
-  test('升级后头一次启动:引导走完过却没有接入方式 → 认定被清,补上直连', () async {
+  test('升级时凭据已被清除，保留引导完成标记并提示', () async {
     final p = await boot();
     await p.write(key: 'gen_settings', value: primed);
     FlutterSecureStorage.setMockInitialValues({});
     final c = await open(p);
 
     expect(c.usesFile, isTrue);
-    expect(p.get(kAuthModeKey), 'token', reason: '不补的话又被踢回引导页');
+    expect(p.get('gen_settings'), primed);
     expect(c.takeLostNotice(), isTrue);
   });
 
-  test('升级后头一次启动,加密存储正常:种暗号,不改存', () async {
+  test('升级清除旧授权并保留直连账号和引导进度', () async {
     final p = await boot();
     await p.write(key: 'gen_settings', value: primed);
-    await p.write(key: kAuthModeKey, value: 'bot'); // 刚从加密存储迁出来
-    FlutterSecureStorage.setMockInitialValues({'bot_session': '{}'});
+    await p.write(key: 'auth_mode', value: 'bot');
+    FlutterSecureStorage.setMockInitialValues({
+      'bot_session': '{}',
+      'nai_keys': 'kept',
+    });
     final c = await open(p);
 
     expect(c.usesFile, isFalse);
     expect(p.get(CredentialStore.canaryKey), isNotNull);
-    expect(p.get(kAuthModeKey), 'bot');
-    expect(await c.read(key: 'bot_session'), '{}');
+    expect(p.get('auth_mode'), isNull);
+    expect(await c.read(key: 'bot_session'), isNull);
+    expect(await c.read(key: 'nai_keys'), 'kept');
+    expect(p.get('gen_settings'), primed);
   });
 
   test('自己 deleteAll 不算「被系统清过」:暗号留着,下次照旧走加密存储', () async {
@@ -144,8 +147,8 @@ void main() {
 
     expect(c.usesFile, isTrue);
     expect(c.takeLostNotice(), isTrue);
-    await c.write(key: 'bot_session', value: 's');
-    expect(await c.read(key: 'bot_session'), 's');
+    await c.write(key: 'assistant_endpoints', value: 's');
+    expect(await c.read(key: 'assistant_endpoints'), 's');
   });
 
   test('全新安装就写不进加密存储:直接走文件,不提示', () async {
@@ -209,7 +212,7 @@ void main() {
       final file = File('${root.path}/${CredentialStore.fileName}');
       final old = await PrefsStore.openFile(file);
       await old.write(key: 'nai_access_keys', value: '[1]');
-      await old.write(key: 'bot_session', value: 's');
+      await old.write(key: 'assistant_endpoints', value: 's');
       FlutterSecureStorage.setMockInitialValues({});
 
       final c = await openApple(p);
@@ -217,7 +220,7 @@ void main() {
       expect(c.usesFile, isFalse);
       expect(c.takeLostNotice(), isFalse);
       expect(await keystore.read(key: 'nai_access_keys'), '[1]');
-      expect(await keystore.read(key: 'bot_session'), 's');
+      expect(await keystore.read(key: 'assistant_endpoints'), 's');
       expect(p.get(CredentialStore.backendKey), isNull);
       expect(file.existsSync(), isFalse);
     });
@@ -226,30 +229,28 @@ void main() {
       final p = await veteran();
       await p.write(key: CredentialStore.backendKey, value: 'file');
       final file = File('${root.path}/${CredentialStore.fileName}');
-      await (await PrefsStore.openFile(
-        file,
-      )).write(key: 'bot_session', value: 's');
+      await (await PrefsStore.openFile(file))
+          .write(key: 'assistant_endpoints', value: 's');
 
       final c = await openApple(p, secure: _Broken());
 
       expect(c.usesFile, isTrue);
-      expect(await c.read(key: 'bot_session'), 's');
+      expect(await c.read(key: 'assistant_endpoints'), 's');
       expect(p.get(CredentialStore.backendKey), 'file');
     });
   });
 
-  test('接入方式存在 settings.json,不进加密存储', () async {
-    FlutterSecureStorage.setMockInitialValues({});
-    final stores = AppStores.ephemeral();
-    final c = ProviderContainer(
-      overrides: [appStoresProvider.overrideWithValue(stores)],
+  test('旧凭据文件只清理停用的会话，不影响其他密钥', () async {
+    final prefs = await boot();
+    await prefs.write(key: CredentialStore.backendKey, value: 'file');
+    final old = await PrefsStore.openFile(
+      File('${root.path}/${CredentialStore.fileName}'),
     );
-    addTearDown(c.dispose);
-
-    await c.read(authModeProvider.future);
-    await c.read(authModeProvider.notifier).set(AuthMode.bot);
-    expect(stores.prefs.get(kAuthModeKey), 'bot');
-    expect(await keystore.read(key: kAuthModeKey), isNull);
+    await old.write(key: 'bot_session', value: 'expired');
+    await old.write(key: 'nai_keys', value: 'kept');
+    final store = await open(prefs);
+    expect(await store.read(key: 'bot_session'), isNull);
+    expect(await store.read(key: 'nai_keys'), 'kept');
   });
 }
 

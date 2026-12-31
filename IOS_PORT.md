@@ -6,7 +6,7 @@
 
 当前刻意不伪装支持以下能力：
 
-- **iOS 26 以前**切到后台后长时间维持 NovelAI 流式 HTTP 或后端 WebSocket（切走时会向系统申请一段
+- **iOS 26 以前**切到后台后长时间维持 NovelAI 流式 HTTP（切走时会向系统申请一段
   收尾时间，把在跑的这张收完；循环 / 队列 / AI 连出在后台不派新单，回前台再继续）。iOS 26 起
   这几样和本地超分都能在后台接着跑，见下方「后台接着跑」；
 - 自绘的 Live Activity / 灵动岛（单张生成不上岛；后台接着跑时的那条进度是系统自己画的）；
@@ -167,8 +167,7 @@ shasum -a 256 build/ios/Plana-App-unsigned.ipa > build/ios/Plana-App-unsigned.sh
 ## iOS 专属的实现
 
 - **网络**：HTTP 走系统 URLSession（`cupertino_http`，见 `lib/core/net/url_session.dart`）：
-  HTTP/2 多路复用、跟随系统代理与描述文件证书。第三方中转仍走 dart:io 的短保活池，
-  Bot 的 WebSocket 仍是 dart:io。
+  HTTP/2 多路复用、跟随系统代理与描述文件证书。第三方中转仍走 dart:io 的短保活池。
 - **自动打码**：检测模型是 Core ML 包（`assets/models/censor_n.mlpackage`，由
   `tool/coreml/convert_censor.py` 从上游 YOLOv8n 权重转出）。仅首次点「自动识别」才从本仓库固定提交下载。
   逐文件校验大小及 SHA-256 后保存在 Application Support 的 `censor_models/`，编译缓存位于
@@ -197,7 +196,7 @@ CI 不会自动发 Release：要发版时在 Actions 页手动 Run workflow 并�
 - 选择单图、多图，以及从系统 Files 导入文件；
 - 保存 PNG/JPG、批量保存和自定义相册；
 - 导入/导出 `.naiv4vibe`、bundle 与 JSON；
-- 直连生成、Bot 生成、取消、队列及有限循环；
+- 直连生成、取消、队列及有限循环；
 - iOS 26：循环 / 本地超分开跑后切走，锁屏与灵动岛上有进度、在那里点停止能停下；回到应用图都在；
 - 锁屏或切换 App 后回到前台的错误提示是否清楚；
 - 局域网自建后端；若使用明文 HTTP，优先改成 HTTPS。

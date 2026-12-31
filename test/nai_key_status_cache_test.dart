@@ -17,7 +17,6 @@ NaiSubscription _sub({bool empty = false, double pct = 50}) => (
     percent: empty ? 0.0 : pct,
     isNegative: empty,
     secondsToNextPct: 0,
-    accounts: 1,
     purchasedPercent: 0.0,
   ),
 );

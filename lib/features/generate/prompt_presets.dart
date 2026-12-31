@@ -846,10 +846,6 @@ String _ucTierOf(String presetId) => switch (presetId) {
 
 /// 线上 `ucPreset` 发的数字 = 该档在 [modelId] 负面档数组里的下标。
 ///
-/// 直连与 bot 两条线共用这一个函数。**别再按线拆成两份** —— bot 线历史上那套
-/// 自造的反向取值(heavy→4 / none→0)就是这么跑偏的:web 改表时只有一张跟着改,
-/// app 这边两张都留着,于是「重度」被记成了「无」。
-///
 /// 该模型没有的档(如 4.5Curated 的 furryFocus)落回它的 none 下标,同 web。
 int ucPresetValue(String presetId, String modelId) {
   final tiers = _ucTiers[_ucKeyForModel(modelId)]!;

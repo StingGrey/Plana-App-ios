@@ -11,13 +11,11 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:msgpack_dart/msgpack_dart.dart' as msgpack;
 
-import 'package:plana_app/core/auth/auth_mode.dart';
 import 'package:plana_app/core/auth/credential_store.dart';
 import 'package:plana_app/core/auth/nai_credential_login.dart';
 import 'package:plana_app/core/auth/nai_keys.dart';
 import 'package:plana_app/core/auth/secure_storage.dart';
 import 'package:plana_app/core/net/anlas_provider.dart';
-import 'package:plana_app/core/net/backend_client.dart';
 import 'package:plana_app/core/net/backend_http.dart';
 import 'package:plana_app/core/net/gen_abort.dart';
 import 'package:plana_app/core/net/google_drive.dart';
@@ -319,19 +317,6 @@ class _MemorySecureStorage extends FlutterSecureStorage {
   }
 }
 
-class _FakeAuthMode extends AuthModeNotifier {
-  _FakeAuthMode(this._mode);
-  AuthMode _mode;
-
-  @override
-  Future<AuthMode> build() async => _mode;
-
-  void switchTo(AuthMode mode) {
-    _mode = mode;
-    state = AsyncData(mode);
-  }
-}
-
 class _FakeKeys extends NaiKeysNotifier {
   _FakeKeys(this._seed);
   final List<NaiKey> _seed;
@@ -428,7 +413,7 @@ void main() {
         () async {
           final c = backendHttpClient();
           try {
-            await c.get(Uri.parse('http://1.2.3.4:8765/api/user/quota'));
+            await c.get(Uri.parse('http://1.2.3.4:8765/api/nai-status'));
             await c.get(
               Uri.parse('http://1.2.3.4:8765/custom'),
               headers: {'Authorization': 'Bearer secret'},
@@ -446,40 +431,6 @@ void main() {
       expect(seen[0].url.scheme, 'http');
       expect(seen[0].followRedirects, isFalse);
       expect(seen[1].followRedirects, isFalse);
-    });
-
-    test('BackendClient.uploadLora 关闭自动重定向', () async {
-      final tmp = Directory.systemTemp.createTempSync('plana_lora_up');
-      addTearDown(() => tmp.deleteSync(recursive: true));
-      final f = File('${tmp.path}/a.safetensors')..writeAsBytesSync([1, 2, 3]);
-      http.BaseRequest? seen;
-      await http.runWithClient(
-        () async {
-          final bc = BackendClient('http://1.2.3.4:8765');
-          final res = await bc.uploadLora(
-            sessionId: 'sid-1',
-            filePath: f.path,
-            fileName: 'a.safetensors',
-            fileSize: 3,
-            displayName: 'Test',
-            triggerGroups: const [],
-            type: 'concept',
-            public: false,
-          );
-          expect(res.ok, isTrue);
-        },
-        () => MockClient.streaming((req, body) async {
-          seen = req;
-          await body.toBytes();
-          return http.StreamedResponse(
-            Stream.value(utf8.encode('{"ok":true,"lr_id":"LR1"}')),
-            200,
-          );
-        }),
-      );
-      expect(seen, isNotNull);
-      expect(seen!.followRedirects, isFalse);
-      expect(seen!.headers['Authorization'], 'Bearer sid-1');
     });
 
     test('NaiClient 带 token 请求遇到 302 不跟随,不向目标服务器泄露 Authorization', () async {
@@ -715,7 +666,7 @@ void main() {
       );
       await prefs.write(key: CredentialStore.canaryKey, value: 'mark-1');
       await prefs.write(key: 'gen_settings', value: '{"notifyPrimed":true}');
-      await prefs.write(key: kAuthModeKey, value: 'token');
+      await prefs.write(key: 'auth_mode', value: 'token');
 
       // 放一个同名目录占住 credentials.json 路径,使落盘必败
       Directory('${root.path}/${CredentialStore.fileName}').createSync();
@@ -742,7 +693,7 @@ void main() {
       );
       await prefs.write(key: CredentialStore.canaryKey, value: 'mark-1');
       await prefs.write(key: 'gen_settings', value: '{"notifyPrimed":true}');
-      await prefs.write(key: kAuthModeKey, value: 'token');
+      await prefs.write(key: 'auth_mode', value: 'token');
 
       final secure = _MemorySecureStorage()
         ..readError = StateError('binder ipc timeout')
@@ -766,7 +717,7 @@ void main() {
       );
       await prefs.write(key: CredentialStore.canaryKey, value: 'mark-1');
       await prefs.write(key: 'gen_settings', value: '{"notifyPrimed":true}');
-      await prefs.write(key: kAuthModeKey, value: 'token');
+      await prefs.write(key: 'auth_mode', value: 'token');
 
       final secure = _MemorySecureStorage({
         'nai_access_keys': '[{"id":"k1","token":"t1"}]',
@@ -787,10 +738,10 @@ void main() {
       );
 
       // 文件模式下 delete / deleteAll 同步清理 _secure
-      secure.data['bot_session'] = 'leftover';
-      await cred.write(key: 'bot_session', value: 'local');
-      await cred.delete(key: 'bot_session');
-      expect(secure.data.containsKey('bot_session'), isFalse);
+      secure.data['assistant_endpoints'] = 'leftover';
+      await cred.write(key: 'assistant_endpoints', value: 'local');
+      await cred.delete(key: 'assistant_endpoints');
+      expect(secure.data.containsKey('assistant_endpoints'), isFalse);
 
       secure.data['extra_secret'] = 'stale';
       await cred.write(key: 'k2', value: 'v2');
@@ -1070,7 +1021,6 @@ void main() {
       final c = ProviderContainer(
         overrides: [
           appStoresProvider.overrideWithValue(stores),
-          authModeProvider.overrideWith(() => _FakeAuthMode(AuthMode.token)),
           vibeCacheProvider.overrideWith((_) async => cache),
           naiKeysStoreProvider.overrideWith(
             () => _FakeKeys(const [
@@ -1142,14 +1092,12 @@ void main() {
             percent: 80.0,
             isNegative: false,
             secondsToNextPct: 100,
-            accounts: 1,
             purchasedPercent: 0.0,
           ),
         ));
         final c = ProviderContainer(
           overrides: [
             appStoresProvider.overrideWithValue(stores),
-            authModeProvider.overrideWith(() => _FakeAuthMode(AuthMode.token)),
             anlasProvider.overrideWith(() => anlas),
             generationProvider.overrideWith(() => gen),
           ],
@@ -1161,7 +1109,6 @@ void main() {
           c.dispose();
         });
 
-        await c.read(authModeProvider.future);
         await c.read(anlasProvider.future);
         c.read(generateProvider.notifier).setLoop(LoopCount.infinite);
         final loopFuture = c
@@ -1233,7 +1180,6 @@ void main() {
                 percent: 0.0,
                 isNegative: true,
                 secondsToNextPct: 100,
-                accounts: 1,
                 purchasedPercent: 0.0,
               ),
             ));
@@ -1260,7 +1206,6 @@ void main() {
       ]);
       final c = ProviderContainer(
         overrides: [
-          authModeProvider.overrideWith(() => _FakeAuthMode(AuthMode.token)),
           naiKeysStoreProvider.overrideWith(() => keys),
           naiClientProvider.overrideWith((ref, base) => client),
         ],
@@ -1315,30 +1260,13 @@ void main() {
       expect(c.read(anlasProvider).value?.isOpus, isTrue);
     });
 
-    test('upscaleV5 与 BackendClient.upscale 支持 GenAbort 中止在途请求', () async {
+    test('upscaleV5 支持 GenAbort 中止在途请求', () async {
       final arrivedNai = Completer<void>();
       final naiServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       naiServer.listen((_) {
         if (!arrivedNai.isCompleted) arrivedNai.complete();
       });
       addTearDown(() => naiServer.close(force: true));
-
-      final arrivedBackend = Completer<void>();
-      final backendServer = await HttpServer.bind(
-        InternetAddress.loopbackIPv4,
-        0,
-      );
-      backendServer.listen((req) async {
-        if (req.uri.path == '/api/caps') {
-          req.response
-            ..headers.contentType = ContentType.json
-            ..write('{"upscale_binary":true}');
-          await req.response.close();
-          return;
-        }
-        if (!arrivedBackend.isCompleted) arrivedBackend.complete();
-      });
-      addTearDown(() => backendServer.close(force: true));
 
       await _withRealHttp(() async {
         final naiAbort = GenAbort();
@@ -1349,21 +1277,6 @@ void main() {
         naiAbort.abort();
         await expectLater(naiPending, throwsA(isA<NaiException>()));
 
-        BackendClient.clearCachesForTest();
-        final backendAbort = GenAbort();
-        final backendPending = BackendClient(
-          'http://127.0.0.1:${backendServer.port}',
-        ).upscale(
-          sessionId: 'sid',
-          image: Uint8List.fromList([1, 2, 3, 4]),
-          width: 64,
-          height: 64,
-          mode: 'nai5',
-          abort: backendAbort,
-        );
-        await arrivedBackend.future;
-        backendAbort.abort();
-        await expectLater(backendPending, throwsA(isA<BackendException>()));
       });
     });
   });

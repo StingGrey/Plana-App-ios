@@ -10,7 +10,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:plana_app/core/store/app_stores.dart';
 import 'package:plana_app/core/util/image_ops.dart';
-import 'package:plana_app/features/generate/bot_request.dart';
 import 'package:plana_app/features/generate/char_position.dart';
 import 'package:plana_app/features/generate/cost.dart';
 import 'package:plana_app/features/generate/gen_modules.dart';
@@ -36,17 +35,9 @@ Map<String, dynamic> _direct(String model, {String presetId = 'heavy'}) =>
     buildNaiPayload(_state(model), presetId: presetId).body['parameters']
         as Map<String, dynamic>;
 
-Map<String, dynamic> _bot(String model, {String presetId = 'heavy'}) =>
-    buildBotParams(_state(model), seed: 1, presetId: presetId);
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-
-  // ucPreset 的数值是**档位数组的下标**,直连与 bot 两条线共用同一张官方表。
-  // 曾经按线拆成两张(bot 线是一套自造的反向取值 heavy→4 / none→0),web 把
-  // bot 线也换成官方表时 app 只跟了一半 —— 于是「重度」被写进图片元数据时
-  // 成了「无」。拆表就是这个 bug 的成因,所以这一组同时钉住「值对」和「两条线一致」。
-  group('ucPresetValue:两条线共用官方下标表', () {
+  group('ucPreset 按官方档位数组下标发送', () {
     const v5 = 'nai-diffusion-5-full';
 
     test('V5 档位数组 [heavy, light, furryFocus, humanFocus, none] 的下标', () {
@@ -104,16 +95,6 @@ void main() {
       expect(ucPresetValue('', v5), 4);
       expect(ucPresetValue('preset-1755999999', 'nai-diffusion-4-full'), 2);
     });
-
-    test('同一档在直连与 bot 发出的是同一个数', () {
-      for (final id in ['heavy', 'light', 'none', 'preset-1755999999']) {
-        expect(
-          _direct('NAI 4.5 Full', presetId: id)['ucPreset'],
-          _bot('NAI 4.5 Full', presetId: id)['ucPreset'],
-          reason: id,
-        );
-      }
-    });
   });
 
   // 官方能力表里 V5 的 noiseSchedule 是 false:请求清洗会把 noise_schedule
@@ -130,16 +111,9 @@ void main() {
       expect(_direct('NAI 5.0 Curated')['skip_cfg_above_sigma'], 58);
     });
 
-    test('bot:同一口径', () {
-      expect(_bot('NAI 5.0 Full')['noiseSchedule'], 'karras');
-      expect(_bot('NAI 5.0 Full')['varietyPlus'], isTrue);
-    });
-
     test('4.5 不受影响:用户选什么发什么', () {
       expect(_direct('NAI 4.5 Full')['noise_schedule'], 'exponential');
       expect(_direct('NAI 4.5 Full')['skip_cfg_above_sigma'], 58);
-      expect(_bot('NAI 4.5 Full')['noiseSchedule'], 'exponential');
-      expect(_bot('NAI 4.5 Full')['varietyPlus'], isTrue);
     });
   });
 
@@ -201,22 +175,6 @@ void main() {
             inpaint: InpaintJob(image: bytes, mask: bytes, strength: 0.7),
           );
       expect(direct(full)['straight_alpha'], isTrue);
-    });
-
-    test('bot 线同口径(camelCase)', () {
-      final p = buildBotParams(
-        withPrompt('NAI 5.0 Full', '1girl, transparent background'),
-        seed: 1,
-        presetId: 'none',
-      );
-      expect(p['straightAlpha'], isTrue);
-      expect(p['tagHintTransparentBackground'], isTrue);
-      final legacy = buildBotParams(
-        withPrompt('NAI 4.5 Full', 'transparent background'),
-        seed: 1,
-        presetId: 'none',
-      );
-      expect(legacy.containsKey('straightAlpha'), isFalse);
     });
   });
 
@@ -326,29 +284,6 @@ void main() {
       expect(p.containsKey('img2img'), isFalse);
     });
 
-    test('bot 线:强度另按官方格式发一份,不能调的型号发 1', () {
-      Map<String, dynamic> bot(String model, double strength) =>
-          buildBotParams(
-                _state(model).copyWith(
-                  inpaint: InpaintJob(
-                    image: bytes,
-                    mask: bytes,
-                    strength: strength,
-                  ),
-                ),
-                seed: 1,
-                presetId: 'none',
-              )['inpaint']
-              as Map<String, dynamic>;
-      final b = bot('NAI 4.5 Full', .5);
-      expect(b['strength'], .5);
-      expect(b['img2imgStrength'], .5);
-      expect(b['addOriginalImage'], isFalse);
-      final m = bot('NAI 5.0 Full Medium', .5);
-      expect(m['strength'], 1);
-      expect(m['img2imgStrength'], 1);
-    });
-
     test('V5 Full Medium 不能调:恒发 1', () {
       expect(inpaintStrengthSupported('NAI 5.0 Full Medium'), isFalse);
       final p = infill('NAI 5.0 Full Medium', .5);
@@ -452,12 +387,6 @@ void main() {
       expect(d['steps'], 14);
       expect(d['sampler'], 'k_euler_ancestral');
       expect(d.containsKey('cfg_rescale'), isFalse);
-
-      final b = buildBotParams(medium(), seed: 1, presetId: 'heavy');
-      expect(b['steps'], 14);
-      expect(b['sampler'], 'k_euler_ancestral');
-      expect(b.containsKey('cfgRescale'), isFalse);
-      expect(b['negativePrompt'], 'lowres');
     });
 
     test('价格:按 14 步,步数项再乘 1/1.06521739', () {
@@ -699,20 +628,6 @@ void main() {
         ]);
       });
 
-      test('bot 线:换算后以自由坐标串发', () {
-        final cps =
-            buildBotParams(
-                  cropped('NAI 4.5 Full'),
-                  seed: 1,
-                  presetId: 'none',
-                )['characterPrompts']
-                as List;
-        expect(
-          [for (final c in cps) (c as Map)['position']],
-          ['0.0000,0.2500', '0.7000,0.3250'],
-        );
-      });
-
       test('框放大发送:按框在原图里的大小换算,不按发送尺寸', () {
         // 框 (1024,512) 512²,发送放大到 1024²
         final s = cropped('NAI 5.0 Full');
@@ -864,37 +779,7 @@ void main() {
       }
     });
 
-    test(
-      'V5 Full/Curated bot 线:6 种 mode 全部下发,strength=2.5,informationExtracted 恒为 1.0',
-      () {
-        final p = buildBotParams(
-          _state('NAI 5.0 Full'),
-          seed: 1,
-          presetId: 'none',
-          charRefs: allSixPayloads,
-        );
-        final refs = p['preciseReferences'] as List;
-        expect(refs, hasLength(6));
-        expect([for (final r in refs) (r as Map)['mode']], [
-          'character',
-          'character_mainoutfit',
-          'style',
-          'character&style',
-          'character&style_anyoutfit',
-          'costume',
-        ]);
-        expect(
-          [for (final r in refs) (r as Map)['strength']],
-          List.filled(6, 2.5),
-        );
-        expect(
-          [for (final r in refs) (r as Map)['informationExtracted']],
-          List.filled(6, 1.0),
-        );
-      },
-    );
-
-    test('V5 Full Medium 与 V5 重绘:直连与 bot 均不发 PR', () {
+    test('V5 Full Medium 与 V5 重绘:直连不发 PR', () {
       final medDirect =
           buildNaiPayload(
                 _state('NAI 5.0 Full Medium'),
@@ -903,13 +788,6 @@ void main() {
               ).body['parameters']
               as Map<String, dynamic>;
       expect(medDirect.containsKey('director_reference_images'), isFalse);
-      final medBot = buildBotParams(
-        _state('NAI 5.0 Full Medium'),
-        seed: 1,
-        presetId: 'none',
-        charRefs: allSixPayloads,
-      );
-      expect(medBot.containsKey('preciseReferences'), isFalse);
 
       final bytes = Uint8List.fromList([1, 2, 3]);
       final v5Inpaint = _state('NAI 5.0 Full').copyWith(
@@ -923,13 +801,6 @@ void main() {
               ).body['parameters']
               as Map<String, dynamic>;
       expect(inpDirect.containsKey('director_reference_images'), isFalse);
-      final inpBot = buildBotParams(
-        v5Inpaint,
-        seed: 1,
-        presetId: 'none',
-        charRefs: allSixPayloads,
-      );
-      expect(inpBot.containsKey('preciseReferences'), isFalse);
     });
 
     test('V5 上限 16 张截断', () {

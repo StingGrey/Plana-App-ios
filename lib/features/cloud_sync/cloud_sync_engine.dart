@@ -191,7 +191,7 @@ class CloudSyncEngine {
           final hash = sha256.convert(bytes).toString().substring(0, 16);
           var name = remoteByHash[hash];
           if (name == null) {
-            // 生成历史按 PNG 记,但开了「保持图片格式」的 bot 图落盘是 WebP
+            // 生成历史按 PNG 记,但开了「保持图片格式」的图片落盘是 WebP
             final ext = isWebp(bytes) ? 'webp' : image.ext;
             name = cloudFileName(image.createdAt, hash, ext);
             await folder.write(name, bytes);

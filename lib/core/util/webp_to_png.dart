@@ -1,8 +1,5 @@
 /// NAI 的无损 WebP 成图 → PNG(和后端 `_nai_webp_to_png`、web `utils/webpToPng.ts` 同一个结果)。
 ///
-/// bot 渠道提交时声明 `result_format: webp`,后端就把 NAI 给的 WebP 原样发过来;
-/// 这里还原成 PNG,下游(图库、保存、读参数…)照旧拿 PNG。
-///
 /// 还原是无损的:
 /// - 像素和 alpha 逐字节一致 —— alpha 最低位藏着 NAI 的隐写参数。所以不能走 `dart:ui`
 ///   (`rawRgba` 是预乘的,透明度不是 255 的像素颜色会变),解码用 `package:image` 的

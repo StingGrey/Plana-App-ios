@@ -97,8 +97,6 @@ class _AdvancedSheetState extends ConsumerState<_AdvancedSheet> {
   @override
   Widget build(BuildContext context) {
     final scheme = context.scheme;
-    final isAnima = isAnimaModel(draft.model);
-    final isKrea = isKreaModel(draft.model);
     // V5 的 noise_schedule 请求前硬写回 karras;Medium 档步数、采样器固定,
     // CFG Rescale 不发。这几项置灰显示实际生效值(见 [LockedParam])。
     final isV5 = isNai5Model(draft.model);
@@ -150,299 +148,128 @@ class _AdvancedSheetState extends ConsumerState<_AdvancedSheet> {
               const SizedBox(height: 14),
               _SectionLabel(context.l10n.sectionSampling),
               const SizedBox(height: 10),
-              if (isAnima) ...[
-                // Anima:与 NAI 两套独立采样参数,范围对齐 web animaOptions
-                ParamSlider(
+              LockedParam(
+                hint: isMedium
+                    ? context.l10n.stepsFixed(name, kNai5MediumSteps)
+                    : null,
+                child: ParamSlider(
                   label: context.l10n.paramSteps,
-                  help: Help.animaSteps,
-                  value: draft.animaSteps.toDouble(),
-                  min: animaStepsRange.min.toDouble(),
-                  max: animaStepsRange.max.toDouble(),
-                  divisions: animaStepsRange.max - animaStepsRange.min,
-                  valueText: '${draft.animaSteps}',
-                  onChanged: (v) => _set(draft.copyWith(animaSteps: v.round())),
-                ),
-                const SizedBox(height: 8),
-                ParamSlider(
-                  label: context.l10n.paramCfg,
-                  help: Help.animaCfg,
-                  value: draft.animaCfg,
-                  min: animaCfgRange.min,
-                  max: animaCfgRange.max,
-                  divisions: ((animaCfgRange.max - animaCfgRange.min) * 2)
-                      .round(), // step 0.5(对齐 web)
-                  valueText: draft.animaCfg.toStringAsFixed(1),
-                  onChanged: (v) => _set(draft.copyWith(animaCfg: v)),
-                ),
-                const SizedBox(height: 12),
-                HelpLabel(
-                  text: context.l10n.paramSampler,
-                  help: Help.animaSampler,
-                  style: context.texts.bodySmall!.copyWith(
-                    color: scheme.onSurfaceVariant,
+                  help: Help.steps,
+                  value: draft.naiSteps.toDouble(),
+                  min: 1,
+                  max: 50,
+                  divisions: 49,
+                  snapTo: 28,
+                  valueText: '${draft.naiSteps}',
+                  trailing: AnimatedOpacity(
+                    duration: Motion.fast,
+                    opacity: draft.naiSteps <= 28 ? 1 : 0,
+                    child: CountBadge(context.l10n.freeUpTo28),
                   ),
+                  onChanged: (v) {
+                    final steps = v.round();
+                    if (steps == 28 && draft.naiSteps != 28) {
+                      Haptics.selection();
+                    }
+                    _set(draft.copyWith(steps: steps));
+                  },
                 ),
-                const SizedBox(height: 8),
-                GridView.count(
-                  crossAxisCount: 2,
-                  mainAxisSpacing: 7,
-                  crossAxisSpacing: 7,
-                  childAspectRatio: 4.4,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
+              ),
+              const SizedBox(height: 8),
+              ParamSlider(
+                label: context.l10n.paramCfg,
+                help: Help.cfg,
+                value: draft.cfg,
+                min: 0,
+                max: 25,
+                divisions: 250, // step 0.1(对齐 web)
+                valueText: draft.cfg.toStringAsFixed(1),
+                // Variety+ 借住在 CFG 这行,自己那份说明只能挂个独立问号
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    for (final s in animaSamplers)
-                      _SelectTile(
-                        label: s.label,
-                        selected: draft.animaSampler == s.id,
-                        onTap: () => _set(draft.copyWith(animaSampler: s.id)),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                HelpLabel(
-                  text: context.l10n.paramScheduler,
-                  help: Help.animaScheduler,
-                  style: context.texts.bodySmall!.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                GridView.count(
-                  crossAxisCount: 3,
-                  mainAxisSpacing: 7,
-                  crossAxisSpacing: 7,
-                  childAspectRatio: 3.0,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  children: [
-                    for (final n in animaSchedulers)
-                      _SelectTile(
-                        label: n.label,
-                        selected: draft.animaScheduler == n.id,
-                        onTap: () => _set(draft.copyWith(animaScheduler: n.id)),
-                      ),
-                  ],
-                ),
-              ] else if (isKrea) ...[
-                // Krea:**刻意只有这两项**。服务端 _patch_krea_payload 只认
-                // steps/cfg/batch/loras,采样器固定 er_sde + simple —— 放出
-                // 采样器/调度器选择框等于骗用户,所以连字段都不存。
-                ParamSlider(
-                  label: context.l10n.paramSteps,
-                  help: Help.kreaSteps,
-                  value: draft.kreaSteps.toDouble(),
-                  min: kreaStepsRange.min.toDouble(),
-                  max: kreaStepsRange.max.toDouble(),
-                  divisions: kreaStepsRange.max - kreaStepsRange.min,
-                  valueText: '${draft.kreaSteps}',
-                  onChanged: (v) => _set(draft.copyWith(kreaSteps: v.round())),
-                ),
-                const SizedBox(height: 8),
-                ParamSlider(
-                  label: context.l10n.paramCfg,
-                  help: Help.kreaCfg,
-                  value: draft.kreaCfg,
-                  min: kreaCfgRange.min,
-                  max: kreaCfgRange.max,
-                  divisions: ((kreaCfgRange.max - kreaCfgRange.min) * 2)
-                      .round(), // step 0.5(对齐 web)
-                  valueText: draft.kreaCfg.toStringAsFixed(1),
-                  onChanged: (v) => _set(draft.copyWith(kreaCfg: v)),
-                ),
-                // 只看 CFG 不看档位:web 那条额外判了 `!kreaNegativeWorks(tier)`,
-                // 于是在 Raw 档手动把 CFG 拖到 1 时不提示 —— 可负向词照样是死的。
-                // 这里按实际取值判,Turbo 默认档和手动拖到 1 的 Raw 都会提示。
-                if (draft.kreaCfg <= 1.0) ...[
-                  const SizedBox(height: 8),
-                  const InfoNote(
-                    'CFG=1,负面提示词不参与引导(没有无条件分支可对比)。'
-                    '想让它生效,把 CFG 调过 1。',
-                    icon: Icons.warning_amber_rounded,
-                  ),
-                ],
-                const SizedBox(height: 12),
-                HelpLabel(
-                  text: context.l10n.paramSampler,
-                  help: Help.kreaSampler,
-                  style: context.texts.bodySmall!.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                GridView.count(
-                  crossAxisCount: 2,
-                  mainAxisSpacing: 7,
-                  crossAxisSpacing: 7,
-                  childAspectRatio: 4.4,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  children: [
-                    for (final s in kreaSamplers)
-                      _SelectTile(
-                        label: s.label,
-                        selected: draft.kreaSampler == s.id,
-                        onTap: () => _set(draft.copyWith(kreaSampler: s.id)),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                HelpLabel(
-                  text: context.l10n.paramScheduler,
-                  help: Help.kreaScheduler,
-                  style: context.texts.bodySmall!.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                GridView.count(
-                  crossAxisCount: 3,
-                  mainAxisSpacing: 7,
-                  crossAxisSpacing: 7,
-                  childAspectRatio: 3.0,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  children: [
-                    for (final n in kreaSchedulers)
-                      _SelectTile(
-                        label: n.label,
-                        selected: draft.kreaScheduler == n.id,
-                        onTap: () => _set(draft.copyWith(kreaScheduler: n.id)),
-                      ),
-                  ],
-                ),
-                // 选中了才提示:它是唯一实测会坏事的一项,不选就不用占版面。
-                if (kreaSchedulerRisky(draft.kreaScheduler)) ...[
-                  const SizedBox(height: 10),
-                  const InfoNote(
-                    'Karras 在 Krea 2 上实测效果不好,建议换回 Simple。',
-                    icon: Icons.warning_amber_rounded,
-                  ),
-                ],
-              ] else ...[
-                LockedParam(
-                  hint: isMedium
-                      ? context.l10n.stepsFixed(name, kNai5MediumSteps)
-                      : null,
-                  child: ParamSlider(
-                    label: context.l10n.paramSteps,
-                    help: Help.steps,
-                    value: draft.naiSteps.toDouble(),
-                    min: 1,
-                    max: 50,
-                    divisions: 49,
-                    snapTo: 28,
-                    valueText: '${draft.naiSteps}',
-                    trailing: AnimatedOpacity(
-                      duration: Motion.fast,
-                      opacity: draft.naiSteps <= 28 ? 1 : 0,
-                      child: CountBadge(context.l10n.freeUpTo28),
-                    ),
-                    onChanged: (v) {
-                      final steps = v.round();
-                      if (steps == 28 && draft.naiSteps != 28) {
+                    _TextToggle(
+                      label: context.l10n.varietyPlus,
+                      selected: draft.varietyPlus,
+                      onTap: () {
                         Haptics.selection();
-                      }
-                      _set(draft.copyWith(steps: steps));
-                    },
-                  ),
+                        _set(draft.copyWith(varietyPlus: !draft.varietyPlus));
+                      },
+                    ),
+                    const HelpDot(Help.varietyPlus, size: 30, iconSize: 17),
+                  ],
                 ),
-                const SizedBox(height: 8),
-                ParamSlider(
-                  label: context.l10n.paramCfg,
-                  help: Help.cfg,
-                  value: draft.cfg,
-                  min: 0,
-                  max: 25,
-                  divisions: 250, // step 0.1(对齐 web)
-                  valueText: draft.cfg.toStringAsFixed(1),
-                  // Variety+ 借住在 CFG 这行,自己那份说明只能挂个独立问号
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _TextToggle(
-                        label: context.l10n.varietyPlus,
-                        selected: draft.varietyPlus,
-                        onTap: () {
-                          Haptics.selection();
-                          _set(draft.copyWith(varietyPlus: !draft.varietyPlus));
-                        },
+                onChanged: (v) => _set(draft.copyWith(cfg: v)),
+              ),
+              const SizedBox(height: 12),
+              LockedParam(
+                hint: isMedium
+                    ? context.l10n.samplerFixed(name, kNai5MediumSampler)
+                    : null,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    HelpLabel(
+                      text: context.l10n.paramSampler,
+                      help: Help.sampler,
+                      style: context.texts.bodySmall!.copyWith(
+                        color: scheme.onSurfaceVariant,
                       ),
-                      const HelpDot(Help.varietyPlus, size: 30, iconSize: 17),
-                    ],
-                  ),
-                  onChanged: (v) => _set(draft.copyWith(cfg: v)),
+                    ),
+                    const SizedBox(height: 8),
+                    GridView.count(
+                      crossAxisCount: 2,
+                      mainAxisSpacing: 7,
+                      crossAxisSpacing: 7,
+                      childAspectRatio: 4.4,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      children: [
+                        for (final s in samplers)
+                          _SelectTile(
+                            label: s,
+                            selected: draft.naiSampler == s,
+                            onTap: () => _set(draft.copyWith(sampler: s)),
+                          ),
+                      ],
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
-                LockedParam(
-                  hint: isMedium
-                      ? context.l10n.samplerFixed(name, kNai5MediumSampler)
-                      : null,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      HelpLabel(
-                        text: context.l10n.paramSampler,
-                        help: Help.sampler,
-                        style: context.texts.bodySmall!.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+              ),
+              const SizedBox(height: 14),
+              LockedParam(
+                hint: isV5 ? context.l10n.noiseScheduleFixed(name) : null,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    HelpLabel(
+                      text: context.l10n.paramNoiseSchedule,
+                      help: Help.noiseSchedule,
+                      style: context.texts.bodySmall!.copyWith(
+                        color: scheme.onSurfaceVariant,
                       ),
-                      const SizedBox(height: 8),
-                      GridView.count(
-                        crossAxisCount: 2,
-                        mainAxisSpacing: 7,
-                        crossAxisSpacing: 7,
-                        childAspectRatio: 4.4,
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        children: [
-                          for (final s in samplers)
-                            _SelectTile(
-                              label: s,
-                              selected: draft.naiSampler == s,
-                              onTap: () => _set(draft.copyWith(sampler: s)),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        for (final n in noiseSchedules) ...[
+                          Expanded(
+                            child: _SelectTile(
+                              label: n,
+                              selected: noiseSchedule == n,
+                              height: 34,
+                              onTap: () =>
+                                  _set(draft.copyWith(noiseSchedule: n)),
                             ),
+                          ),
+                          if (n != noiseSchedules.last)
+                            const SizedBox(width: 7),
                         ],
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 14),
-                LockedParam(
-                  hint: isV5 ? context.l10n.noiseScheduleFixed(name) : null,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      HelpLabel(
-                        text: context.l10n.paramNoiseSchedule,
-                        help: Help.noiseSchedule,
-                        style: context.texts.bodySmall!.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          for (final n in noiseSchedules) ...[
-                            Expanded(
-                              child: _SelectTile(
-                                label: n,
-                                selected: noiseSchedule == n,
-                                height: 34,
-                                onTap: () =>
-                                    _set(draft.copyWith(noiseSchedule: n)),
-                              ),
-                            ),
-                            if (n != noiseSchedules.last)
-                              const SizedBox(width: 7),
-                          ],
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+              ),
               const SizedBox(height: 18),
               Divider(
                 color: scheme.outlineVariant.withValues(alpha: .5),
@@ -521,22 +348,19 @@ class _AdvancedSheetState extends ConsumerState<_AdvancedSheet> {
                   const HelpDot(Help.seed),
                 ],
               ),
-              // CFG Rescale 是 NAI 独有的;两个 Modal 渠道都没有这个参数
-              if (!isAnima && !isKrea) ...[
-                const SizedBox(height: 14),
-                LockedParam(
-                  hint: isMedium
-                      ? context.l10n.paramUnsupported(name, 'CFG Rescale')
-                      : null,
-                  child: ParamSlider(
-                    label: context.l10n.cfgRescale,
-                    help: Help.cfgRescale,
-                    value: isMedium ? 0 : draft.cfgRescale,
-                    divisions: 100, // step 0.01(对齐 web)
-                    onChanged: (v) => _set(draft.copyWith(cfgRescale: v)),
-                  ),
+              const SizedBox(height: 14),
+              LockedParam(
+                hint: isMedium
+                    ? context.l10n.paramUnsupported(name, 'CFG Rescale')
+                    : null,
+                child: ParamSlider(
+                  label: context.l10n.cfgRescale,
+                  help: Help.cfgRescale,
+                  value: isMedium ? 0 : draft.cfgRescale,
+                  divisions: 100, // step 0.01(对齐 web)
+                  onChanged: (v) => _set(draft.copyWith(cfgRescale: v)),
                 ),
-              ],
+              ),
             ],
           ),
         ),
@@ -556,30 +380,11 @@ class _AdvancedSheetState extends ConsumerState<_AdvancedSheet> {
               Expanded(
                 child: OutlinedButton(
                   onPressed: () {
-                    var next = const GenParams().copyWith(
+                    final next = const GenParams().copyWith(
                       model: draft.model,
                       width: draft.width,
                       height: draft.height,
                     );
-                    if (isAnima) {
-                      // anima 默认 = 当前档位的推荐采样参数
-                      final d = animaTierDefaults(animaTierOf(draft.model));
-                      next = next.copyWith(
-                        animaSteps: d.steps,
-                        animaCfg: d.cfg,
-                        animaSampler: d.sampler,
-                        animaScheduler: d.scheduler,
-                      );
-                    } else if (isKrea) {
-                      // krea 同理:回到当前档位的官方配方(不切档)
-                      final d = kreaTierDefaults(kreaTierOf(draft.model));
-                      next = next.copyWith(
-                        kreaSteps: d.steps,
-                        kreaCfg: d.cfg,
-                        kreaSampler: d.sampler,
-                        kreaScheduler: d.scheduler,
-                      );
-                    }
                     _set(next);
                     seedCtrl.clear();
                     randomSeed = true; // _set 已经 setState,这里跟着回默认

@@ -16,7 +16,6 @@ import 'package:plana_app/features/generate/prompt_presets.dart';
 import 'package:plana_app/features/generate/widgets/common.dart'
     show RoundIconBtn;
 import 'package:plana_app/features/generate/widgets/prompt_card.dart';
-import 'package:plana_app/features/inspiration/public_tags.dart';
 import 'package:plana_app/features/inspiration/tag_editor_page.dart';
 import 'package:plana_app/features/inspiration/tag_library.dart';
 import 'package:plana_app/features/inspiration/tag_models.dart';
@@ -69,10 +68,6 @@ Future<GenerateNotifier> _pumpCard(
       appStoresProvider.overrideWithValue(AppStores.ephemeral()),
       promptPresetsProvider.overrideWith(_Presets.new),
       tagLibraryProvider.overrideWith(() => _Library(library)),
-      publicTagsProvider(TagCategory.artist)
-          .overrideWith((_) async => const []),
-      publicTagsProvider(TagCategory.character)
-          .overrideWith((_) async => const []),
     ],
   );
   addTearDown(c.dispose);
@@ -559,7 +554,7 @@ void main() {
     expect(find.text('新建画风'), findsOneWidget);
     expect(draftOf(tester)?.name, 'A2'); // 来源条目名不算自己起的;编号避开库里的 A1
     expect(draftOf(tester)?.positive, 'artist:wlop, artist:ask, year 2024');
-    await tester.tap(find.text('保存到本地'));
+    await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     final e = libOf(tester, TagCategory.artist).last;
     expect(e.name, 'A2');
@@ -627,7 +622,7 @@ void main() {
     expect(d.negative, 'daytime');
     await tester.enterText(find.byType(TextField).first, '雨夜角色');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('保存到本地'));
+    await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(find.byType(TagEditorPage), findsNothing);
     expect(find.text('已选 3'), findsNothing);

@@ -5,7 +5,6 @@ import 'package:plana_app/core/util/prompt_tokens.dart';
 import 'package:plana_app/features/gallery/gallery_groups.dart';
 import 'package:plana_app/features/gallery/gallery_search.dart';
 import 'package:plana_app/features/gallery/models.dart';
-import 'package:plana_app/features/inspiration/public_tags.dart';
 import 'package:plana_app/features/inspiration/tag_library.dart';
 import 'package:plana_app/features/inspiration/tag_models.dart';
 
@@ -570,77 +569,68 @@ void main() {
           }),
         ),
         tagLibraryProvider.overrideWith(() => _Library(const [])),
-        myPublicTagsProvider.overrideWith(_Mine.new),
       ],
     );
     addTearDown(c.dispose);
     await c.read(tagLibraryProvider.future);
-    await c.read(myPublicTagsProvider.future);
     final tags = await c.read(galleryCharTagsProvider.future);
     expect(keys(tags['a'] ?? const []), ['hakurei_reimu']);
   }, timeout: const Timeout(Duration(seconds: 60)));
 
-  test(
-    'provider 认索引里的来源:角色卡名、条目 id、折叠组名',
-    () async {
-      TestWidgetsFlutterBinding.ensureInitialized(); // 词库从 asset 读
-      GallerySearchMeta meta({
-        List<String> ids = const [],
-        List<String> cards = const [],
-        List<String> folds = const [],
-      }) => (
-        model: '',
-        text: normalizeSearchText('1girl, smile'),
-        ids: ids,
-        cards: cards,
-        folds: folds,
-      );
-      final c = ProviderContainer(
-        overrides: [
-          gallerySearchProvider.overrideWith(
-            () => _Search({
-              'card': meta(cards: ['小夜']),
-              'id': meta(ids: ['e_小夜', 'e_水彩']),
-              'fold': meta(folds: ['水彩']),
-              'none': meta(),
-            }),
-          ),
-          tagLibraryProvider.overrideWith(
-            () => _Library(const [
-              TagEntry(
-                id: 'e_小夜',
-                category: TagCategory.character,
-                name: '小夜',
-                positive:
-                    'blue hair, halo, feathered wings, star-shaped pupils',
-              ),
-              TagEntry(
-                id: 'e_水彩',
-                category: TagCategory.artist,
-                name: '水彩',
-                positive: 'wlop, ciloranko',
-              ),
-            ]),
-          ),
-          myPublicTagsProvider.overrideWith(_Mine.new),
-        ],
-      );
-      addTearDown(c.dispose);
-      await c.read(tagLibraryProvider.future);
-      await c.read(myPublicTagsProvider.future);
-      final chars = await c.read(galleryCharTagsProvider.future);
-      final styles = await c.read(galleryStyleTagsProvider.future);
-      expect(keys(chars['card'] ?? const []), ['小夜']);
-      expect(keys(chars['id'] ?? const []), ['小夜']);
-      expect(chars['fold'], isNull, reason: '「水彩」是画风条目');
-      expect(keys(styles['id'] ?? const []), ['水彩']);
-      expect(keys(styles['fold'] ?? const []), ['水彩']);
-      expect(styles['card'], isNull, reason: '角色卡名只认角色条目');
-      expect(chars['none'], isNull);
-      expect(styles['none'], isNull);
-    },
-    timeout: const Timeout(Duration(seconds: 60)),
-  );
+  test('provider 认索引里的来源:角色卡名、条目 id、折叠组名', () async {
+    TestWidgetsFlutterBinding.ensureInitialized(); // 词库从 asset 读
+    GallerySearchMeta meta({
+      List<String> ids = const [],
+      List<String> cards = const [],
+      List<String> folds = const [],
+    }) => (
+      model: '',
+      text: normalizeSearchText('1girl, smile'),
+      ids: ids,
+      cards: cards,
+      folds: folds,
+    );
+    final c = ProviderContainer(
+      overrides: [
+        gallerySearchProvider.overrideWith(
+          () => _Search({
+            'card': meta(cards: ['小夜']),
+            'id': meta(ids: ['e_小夜', 'e_水彩']),
+            'fold': meta(folds: ['水彩']),
+            'none': meta(),
+          }),
+        ),
+        tagLibraryProvider.overrideWith(
+          () => _Library(const [
+            TagEntry(
+              id: 'e_小夜',
+              category: TagCategory.character,
+              name: '小夜',
+              positive: 'blue hair, halo, feathered wings, star-shaped pupils',
+            ),
+            TagEntry(
+              id: 'e_水彩',
+              category: TagCategory.artist,
+              name: '水彩',
+              positive: 'wlop, ciloranko',
+            ),
+          ]),
+        ),
+      ],
+    );
+    addTearDown(c.dispose);
+    await c.read(tagLibraryProvider.future);
+    final chars = await c.read(galleryCharTagsProvider.future);
+    final styles = await c.read(galleryStyleTagsProvider.future);
+    expect(keys(chars['card'] ?? const []), ['小夜']);
+    expect(keys(chars['id'] ?? const []), ['小夜']);
+    expect(chars['fold'], isNull, reason: '「水彩」是画风条目');
+    expect(keys(styles['id'] ?? const []), ['水彩']);
+    expect(keys(styles['fold'] ?? const []), ['水彩']);
+    expect(styles['card'], isNull, reason: '角色卡名只认角色条目');
+    expect(chars['none'], isNull);
+    expect(styles['none'], isNull);
+  }, timeout: const Timeout(Duration(seconds: 60)));
 
   test('GalleryGroupBy 的存档名稳定(UiPrefs 存的是 name)', () {
     expect(GalleryGroupBy.day.name, 'day');
@@ -670,9 +660,4 @@ class _Library extends TagLibrary {
 
   @override
   Future<TagLibraryState> build() async => TagLibraryState(entries: entries);
-}
-
-class _Mine extends MyPublicTags {
-  @override
-  Future<Map<TagCategory, List<TagEntry>>> build() async => const {};
 }

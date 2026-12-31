@@ -63,7 +63,6 @@ int estimateCost(
   bool v5Charged = false,
 }) {
   final p = s.params;
-  if (isModalModel(p.model)) return 0; // Anima / Krea 走 Modal 后端,不扣 Anlas
   final i2i = s.img2img;
   // Max 放大重绘发原图尺寸,按服务端放大后的尺寸计价
   final out = i2i?.upscaledEnhance == true
@@ -107,7 +106,6 @@ int estimateInpaintCost(
   bool inpaint = true,
 }) {
   final p = s.params;
-  if (isModalModel(p.model)) return 0; // Anima / Krea 走 Modal 后端,不扣 Anlas
   final pixels = sendW * sendH;
   final free =
       isOpus &&

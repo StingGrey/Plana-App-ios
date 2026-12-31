@@ -13,9 +13,6 @@ import '../artist_models.dart';
 import '../tag_models.dart';
 import 'preview_tone.dart';
 
-/// 打码时预览只解出这么多像素宽,再按最近邻放大成方块。
-const _kMosaicCells = 12;
-
 /// 卡片预览图:无图 = 名称定色相的斜纹占位;http 走磁盘缓存;本机路径直读。
 /// 加载完淡入,让预览逐张柔和显现而非硬蹦(只淡第一次,见 [FadeInOnce])。
 /// 灵感页网格、选角色面板、角色卡头像共用。
@@ -26,7 +23,6 @@ class TagCardPreview extends StatelessWidget {
     required this.name,
     this.decodeWidth,
     this.placeholder,
-    this.mosaic = false,
     this.overlay,
     this.hold = false,
     this.onShown,
@@ -42,9 +38,6 @@ class TagCardPreview extends StatelessWidget {
 
   /// 无图 / 读图失败时的占位;null = 名称定色相的斜纹。
   final Widget? placeholder;
-
-  /// 打成马赛克(忽略 [decodeWidth])。
-  final bool mosaic;
 
   /// 叠在图上、和图一起淡入的一层;无图 / 读图失败时画在占位上。
   final Widget? overlay;
@@ -68,7 +61,7 @@ class TagCardPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    final quality = mosaic ? FilterQuality.none : FilterQuality.medium;
+    const quality = FilterQuality.medium;
     return switch (url) {
       null => _empty,
       final u => FadeInOnce(
@@ -82,7 +75,7 @@ class TagCardPreview extends StatelessWidget {
               ? RemoteImage(
                   u,
                   fit: BoxFit.cover,
-                  decodeWidth: mosaic ? _kMosaicCells / dpr : decodeWidth,
+                  decodeWidth: decodeWidth,
                   filterQuality: quality,
                   gaplessPlayback: true,
                   frameBuilder: frame,
@@ -91,12 +84,10 @@ class TagCardPreview extends StatelessWidget {
               : Image.file(
                   File(u),
                   fit: BoxFit.cover,
-                  cacheWidth: mosaic
-                      ? _kMosaicCells
-                      : switch (decodeWidth) {
-                          null => null,
-                          final w => (w * dpr).round(),
-                        },
+                  cacheWidth: switch (decodeWidth) {
+                    null => null,
+                    final w => (w * dpr).round(),
+                  },
                   filterQuality: quality,
                   gaplessPlayback: true,
                   frameBuilder: frame,
@@ -122,12 +113,11 @@ class TagCard extends StatelessWidget {
     this.onLift,
     this.decodeWidth,
     this.showCheck = true,
-    this.mosaic = false,
   });
 
   final TagEntry entry;
 
-  /// 实际渲染的预览(可能是按 publicId 从公共库补的 http,覆盖 entry 自身)。
+  /// 当前条目的预览。
   final String? previewUrl;
   final bool selected;
   final VoidCallback onTap;
@@ -139,9 +129,6 @@ class TagCard extends StatelessWidget {
 
   /// 远端预览的解码宽(逻辑像素)。
   final double? decodeWidth;
-
-  /// 预览打码,正中一枚闭眼标;点卡做什么由调用方定。
-  final bool mosaic;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -192,7 +179,6 @@ class TagCard extends StatelessWidget {
                   url: previewUrl,
                   name: entry.name,
                   decodeWidth: decodeWidth,
-                  mosaic: mosaic,
                   left: !centered,
                   overlay: (dark) => Positioned(
                     left: inset + 1,
@@ -205,22 +191,6 @@ class TagCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (mosaic)
-                  Center(
-                    child: Container(
-                      width: compact ? 30 : 40,
-                      height: compact ? 30 : 40,
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: .42),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        Icons.visibility_off_outlined,
-                        size: compact ? 17 : 21,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
                 if (showCheck)
                   Positioned(
                     top: inset + 1,
@@ -289,7 +259,6 @@ class _TonedPreview extends StatefulWidget {
     required this.url,
     required this.name,
     required this.decodeWidth,
-    required this.mosaic,
     required this.left,
     required this.overlay,
   });
@@ -297,7 +266,6 @@ class _TonedPreview extends StatefulWidget {
   final String? url;
   final String name;
   final double? decodeWidth;
-  final bool mosaic;
 
   /// 胶囊靠左(否则居中),量亮度的取样区跟着换。
   final bool left;
@@ -374,7 +342,6 @@ class _TonedPreviewState extends State<_TonedPreview> {
     url: widget.url,
     name: widget.name,
     decodeWidth: widget.decodeWidth,
-    mosaic: widget.mosaic,
     hold: !_ready,
     onShown: _onShown,
     overlay: widget.overlay((_tone ?? 0) > _lightAbove),

@@ -8,11 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
-import 'package:plana_app/core/auth/bot_session_store.dart';
-import 'package:plana_app/core/net/backend_client.dart';
 import 'package:plana_app/core/net/google_drive.dart';
 import 'package:plana_app/core/store/app_stores.dart';
 import 'package:plana_app/core/store/atomic_file.dart';
@@ -29,13 +25,10 @@ import 'package:plana_app/features/gallery/share_pipeline.dart';
 import 'package:plana_app/features/generate/prompt_presets.dart';
 import 'package:plana_app/features/inspiration/codex/codex_favorites.dart';
 import 'package:plana_app/features/inspiration/codex/codex_models.dart';
-import 'package:plana_app/features/inspiration/tag_cloud_backup.dart';
 import 'package:plana_app/features/inspiration/tag_library.dart';
 import 'package:plana_app/features/inspiration/tag_models.dart';
-import 'package:plana_app/features/profile/cloud_backup_job.dart';
 import 'package:plana_app/features/profile/drive_backup.dart';
 import 'package:plana_app/features/profile/local_backup.dart';
-import 'package:plana_app/features/vibe_library/vibe_cloud_sync.dart';
 import 'package:plana_app/features/vibe_library/vibe_library.dart';
 
 final _samplePng = Uint8List.fromList(
@@ -45,15 +38,6 @@ final _samplePng = Uint8List.fromList(
 final _samplePng2 = Uint8List.fromList(
   img.encodePng(img.Image(width: 6, height: 4)),
 );
-
-class _FakeSession extends BotSessionNotifier {
-  _FakeSession(this.session);
-
-  final BotSession? session;
-
-  @override
-  Future<BotSession?> build() async => session;
-}
 
 class _FixedStorageSettings extends StorageSettingsNotifier {
   _FixedStorageSettings(this.settings);
@@ -591,241 +575,6 @@ void main() {
       };
       expect(ids, contains(concurrent.id));
       expect(ids, containsAll(['batch_0', 'batch_11']));
-    });
-
-    test('VibeCloudSync.pushAll 自动水合并容错单条元数据更新异常', () async {
-      final files = Directory('${root.path}/vibe_library/files')
-        ..createSync(recursive: true);
-      File('${files.path}/v1.naiv4vibe').writeAsBytesSync(_vibeBytes('v1', '甲'));
-      File('${files.path}/v2.naiv4vibe').writeAsBytesSync(_vibeBytes('v2', '乙'));
-      File('${root.path}/vibe_library/index.json').writeAsStringSync(
-        jsonEncode({
-          'version': 1,
-          'entries': [
-            {
-              'id': 'v1',
-              'name': '甲',
-              'fileName': 'v1.naiv4vibe',
-              'imageHash': 'h1',
-              'cloudFilename': 'v1.naiv4vibe',
-              'pushedImageHash': 'h1',
-              'pushedMetaFp': 'stale',
-            },
-            {
-              'id': 'v2',
-              'name': '乙',
-              'fileName': 'v2.naiv4vibe',
-              'imageHash': 'h2',
-            },
-          ],
-        }),
-      );
-
-      final c = ProviderContainer(
-        overrides: [
-          botSessionProvider.overrideWith(
-            () => _FakeSession(const BotSession(sessionId: 'sid')),
-          ),
-          backendClientProvider.overrideWithValue(
-            BackendClient('https://plana.test'),
-          ),
-        ],
-      );
-      addTearDown(c.dispose);
-      await c.read(botSessionProvider.future);
-
-      final mock = MockClient((req) async {
-        if (req.method == 'PUT' && req.url.path.contains('/user-vibes/file/')) {
-          // 触发非 BackendException 的解析/类型异常，验证不会中断后续条目。
-          return http.Response(
-            jsonEncode({'success': true, 'image_hash': 12345}),
-            200,
-            headers: {'content-type': 'application/json'},
-          );
-        }
-        if (req.url.path == '/api/user-vibes/upload') {
-          final body = jsonDecode(req.body) as Map<String, dynamic>;
-          final vibeData = body['vibe_data'] as Map<String, dynamic>;
-          return http.Response(
-            jsonEncode({
-              'success': true,
-              'filename': '${vibeData['id']}.naiv4vibe',
-              'image_hash': 'ih',
-              'meta_hash': 'mh',
-            }),
-            200,
-            headers: {'content-type': 'application/json'},
-          );
-        }
-        if (req.url.path == '/api/user-vibes/tag-pool') {
-          return http.Response(
-            jsonEncode({'success': true}),
-            200,
-            headers: {'content-type': 'application/json'},
-          );
-        }
-        return http.Response('{}', 404);
-      });
-
-      final r = await http.runWithClient(
-        () => c.read(vibeCloudSyncProvider).pushAll(),
-        () => mock,
-      );
-      expect(r.pushed, 2);
-      expect(r.failed, 0);
-    });
-
-    test('VibeCloudSync.restoreAll 报告失败计数，CloudJob 不再静默报「已是最新」', () async {
-      final c = ProviderContainer(
-        overrides: [
-          botSessionProvider.overrideWith(
-            () => _FakeSession(const BotSession(sessionId: 'sid')),
-          ),
-          backendClientProvider.overrideWithValue(
-            BackendClient('https://plana.test'),
-          ),
-        ],
-      );
-      addTearDown(c.dispose);
-      await c.read(botSessionProvider.future);
-
-      final mock = MockClient((req) async {
-        if (req.url.path == '/api/user-vibes/list') {
-          return http.Response(
-            jsonEncode({
-              'vibes': [
-                {
-                  'id': 'v1',
-                  'filename': 'v1.naiv4vibe',
-                  'name': '一',
-                  'image_hash': 'h1',
-                  'meta_hash': 'm1',
-                },
-                {
-                  'id': 'v2',
-                  'filename': 'v2.naiv4vibe',
-                  'name': '二',
-                  'image_hash': 'h2',
-                  'meta_hash': 'm2',
-                },
-              ],
-            }),
-            200,
-            headers: {'content-type': 'application/json'},
-          );
-        }
-        if (req.url.path.startsWith('/api/user-vibes/file/')) {
-          return http.Response('server error', 500);
-        }
-        if (req.url.path == '/api/user-vibes/tag-pool') {
-          return http.Response(
-            jsonEncode({'tags': []}),
-            200,
-            headers: {'content-type': 'application/json'},
-          );
-        }
-        return http.Response(
-          jsonEncode({'success': true}),
-          200,
-          headers: {'content-type': 'application/json'},
-        );
-      });
-
-      final r = await http.runWithClient(
-        () => c.read(vibeCloudSyncProvider).restoreAll(),
-        () => mock,
-      );
-      expect(r.added, 0);
-      expect(r.updated, 0);
-      expect(r.skipped, 0);
-      expect(r.failed, 2);
-
-      await http.runWithClient(
-        () => c
-            .read(cloudJobProvider.notifier)
-            .restore('sid', vibes: true, vibeCount: 2),
-        () => mock,
-      );
-      final job = c.read(cloudJobProvider);
-      expect(job.result, isNotNull);
-      expect(job.result!.ok, isFalse);
-      expect(job.result!.text, contains('失败 2'));
-      expect(job.result!.text, isNot(contains('已是最新')));
-    });
-  });
-
-  group('云端预览上传失败策略与 Drive 快照冻结', () {
-    test('TagCloudBackup.upload 遇网络错误/500/403 中止覆写清单，遇 413 仍写清单并报 failed', () async {
-      final pic = File('${root.path}/p.png')..writeAsBytesSync(_samplePng);
-      var mode = 500; // 0 = 网络异常
-      final calls = <String>[];
-      final mock = MockClient((req) async {
-        calls.add('${req.method} ${req.url.path}');
-        if (req.url.path == '/api/user-tag-previews/check') {
-          final shas = (jsonDecode(req.body) as Map)['shas'];
-          return http.Response(
-            jsonEncode({'missing': shas, 'used': 0, 'quota': 100000}),
-            200,
-            headers: {'content-type': 'application/json'},
-          );
-        }
-        if (req.url.path.startsWith('/api/user-tag-previews/')) {
-          if (mode == 0) throw http.ClientException('network down');
-          return http.Response(
-            jsonEncode({'detail': 'err $mode'}),
-            mode,
-            headers: {'content-type': 'application/json'},
-          );
-        }
-        return http.Response('{}', 200);
-      });
-
-      await http.runWithClient(() async {
-        final c = ProviderContainer(
-          overrides: [
-            backendClientProvider.overrideWithValue(
-              BackendClient('https://plana.test'),
-            ),
-          ],
-        );
-        addTearDown(c.dispose);
-        await c.read(tagLibraryProvider.future);
-        await c
-            .read(tagLibraryProvider.notifier)
-            .upsert(
-              TagEntry(
-                id: 'a1',
-                category: TagCategory.artist,
-                name: '水彩',
-                previews: [pic.path],
-              ),
-            );
-
-        for (final testMode in [0, 500, 403]) {
-          mode = testMode;
-          calls.clear();
-          await expectLater(
-            c.read(tagCloudBackupProvider).upload('sid'),
-            throwsA(
-              isA<BackendException>().having(
-                (e) => e.status,
-                'status',
-                testMode == 0 ? isNull : testMode,
-              ),
-            ),
-          );
-          expect(calls, isNot(contains('POST /api/user-tag-backup')));
-        }
-
-        // 413 空间满仍写清单并带回 failed 与 quotaFull。
-        mode = 413;
-        calls.clear();
-        final r413 = await c.read(tagCloudBackupProvider).upload('sid');
-        expect(calls, contains('POST /api/user-tag-backup'));
-        expect(r413.quotaFull, isTrue);
-        expect(r413.failed, 1);
-        expect(r413.uploaded, 0);
-      }, () => mock);
     });
 
     test('DriveBackup.backup 遇 500/403 限流中止覆写且不 prune，plan() 冻结快照', () async {

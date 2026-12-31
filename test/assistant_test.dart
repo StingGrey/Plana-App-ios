@@ -28,7 +28,6 @@ import 'package:plana_app/features/assistant/llm/gemini_provider.dart';
 import 'package:plana_app/features/assistant/llm/http_provider.dart';
 import 'package:plana_app/features/assistant/llm/llm_image.dart';
 import 'package:plana_app/features/assistant/llm/llm_provider.dart';
-import 'package:plana_app/features/assistant/llm/plana_channel_provider.dart';
 import 'package:plana_app/features/assistant/runtime/agent_runtime.dart';
 import 'package:plana_app/features/assistant/domain/turn_request.dart';
 import 'package:plana_app/features/assistant/presets/preset_rule.dart';
@@ -116,14 +115,10 @@ class _FakeOffline implements TagLookup {
 }
 
 class _FakeOnline implements OnlineTags {
-  _FakeOnline({this.hits = const [], this.kept});
+  _FakeOnline({this.hits = const []});
 
   final List<SemanticHit> hits;
   final asked = <String>[];
-
-  /// 角色候选筛选的结果;null = 判不了。
-  final List<String>? kept;
-  final filtered = <List<String>>[];
 
   @override
   Future<List<SemanticHit>> characters(String query, {int limit = 10}) async {
@@ -133,12 +128,6 @@ class _FakeOnline implements OnlineTags {
 
   @override
   Future<String?> wiki(String tag) async => null;
-
-  @override
-  Future<List<String>?> filterRoles(String userText, List<String> tags) async {
-    filtered.add(tags);
-    return kept;
-  }
 }
 
 /// 第一次查询一直等到第二次查询开始:两个调用串着跑就会卡死。
@@ -159,10 +148,6 @@ class _GatedOnline implements OnlineTags {
 
   @override
   Future<String?> wiki(String tag) async => null;
-
-  @override
-  Future<List<String>?> filterRoles(String userText, List<String> tags) async =>
-      null;
 }
 
 Future<GenerateNotifier> _notifier() async {
@@ -335,13 +320,7 @@ void main() {
   });
 
   group('图片生成模型的档位映射', () {
-    // 后端只看三件事:是不是 anima、是不是 krea、是不是以 nai_v5 开头,
-    // 其余一律回落 4.5(agent_router/router.py:resolve_preset_and_backend)。
-    // 映射错了不会报错,只会静默拿到错代次的预设 —— krea 尤其致命:
-    // 它吃的是连贯自然语言,喂 4.5 的 tag 串预设基本等于没写提示词。
-    test('三个父类各自映射到后端认得的档位', () {
-      expect(agentImageModel('Anima XL 3.0'), 'anima');
-      expect(agentImageModel('Krea 2'), 'krea');
+    test('NAI 5 系列使用 V5 规则', () {
       expect(agentImageModel('NAI 5.0 Full'), startsWith('nai_v5'));
       expect(agentImageModel('NAI 5.0 Curated'), startsWith('nai_v5'));
     });
@@ -1501,41 +1480,20 @@ void main() {
       );
     });
 
-    test('[角色候选] 有后端时交后端筛,判不了就全留', () async {
+    test('启用在线搜索时，角色预取仍只使用本机数据', () async {
       final offline = _FakeOffline(
         roles: const [
           (tag: 'flandre_scarlet', zh: '芙兰朵露', count: 58619, category: 4),
           (tag: 'fran_(ff12)', zh: '芙兰', count: 546, category: 4),
         ],
       );
-      final kept = _FakeOnline(kept: ['flandre_scarlet']);
-      final b = await const SearchCharacterTool().prefetch(
-        ctx('画芙兰', offline: offline, online: kept),
+      final online = _FakeOnline();
+      final block = await const SearchCharacterTool().prefetch(
+        ctx('画芙兰', offline: offline, online: online),
       );
-      expect(kept.filtered, [
-        ['flandre_scarlet', 'fran_(ff12)'],
-      ]);
-      expect(b!.text, contains('flandre_scarlet'));
-      expect(b.text, isNot(contains('fran_(ff12)')));
-
-      final none = await const SearchCharacterTool().prefetch(
-        ctx(
-          '画芙兰',
-          offline: offline,
-          online: _FakeOnline(kept: const []),
-        ),
-      );
-      expect(none, isNull, reason: '全被筛掉就不给块');
-
-      final unsure = await const SearchCharacterTool().prefetch(
-        ctx('画芙兰', offline: offline, online: _FakeOnline()),
-      );
-      expect(unsure!.text, contains('fran_(ff12)'));
-
-      final local = await const SearchCharacterTool().prefetch(
-        ctx('画芙兰', offline: offline),
-      );
-      expect(local!.text, contains('fran_(ff12)'), reason: '没有后端就不筛');
+      expect(online.asked, isEmpty);
+      expect(block!.text, contains('flandre_scarlet'));
+      expect(block.text, contains('fran_(ff12)'));
     });
 
     test('旧账本里只记下第一行的多行画师串,按本地库补全', () {
@@ -1731,19 +1689,6 @@ void main() {
       headers: {'content-type': 'application/json; charset=utf-8'},
     );
 
-    http.Response channelSays(String text) => http.Response(
-      ': open\n\nevent: final\ndata: ${jsonEncode({'text': text, 'reasoning': ''})}\n\n',
-      200,
-      headers: {'content-type': 'text/event-stream; charset=utf-8'},
-    );
-
-    http.Response channelError(Map<String, Object?> data) => http.Response(
-      ': open\n\nevent: error\ndata: ${jsonEncode(data)}\n\n',
-      200,
-      headers: {'content-type': 'text/event-stream; charset=utf-8'},
-    );
-
-    /// [backend] 为 true 时走后端的模型通道,否则直连 [endpoint]。
     Future<List<AgentEvent>> run(
       MockClient mock, {
       String userRequest = '用 D11 画小小纺',
@@ -1752,7 +1697,6 @@ void main() {
       TagLookup? offline,
       OnlineTags? online,
       bool stream = true,
-      bool backend = false,
       int retries = AssistantSettings.retriesDefault,
       bool retryStripImage = false,
       int rerolls = AssistantSettings.rerollsDefault,
@@ -1760,15 +1704,7 @@ void main() {
       AgentTrace? trace,
     }) => http.runWithClient(
       () =>
-          agentRuntimeFor(
-                endpoint: backend ? null : endpoint,
-                backendBase: 'https://plana.test',
-                sessionId: 'sid',
-                backendModel: 'glm',
-                imageModel: 'nai_v45_full',
-                offline: offline,
-                online: online,
-              )
+          agentRuntimeFor(endpoint: endpoint, offline: offline, online: online)
               .run(
                 AgentTurnRequest(
                   userText: userRequest,
@@ -2309,107 +2245,6 @@ void main() {
       expect(events.whereType<AgentDone>().single.result.replyText, '这个我画不了');
     });
 
-    test('后端模型:经模型通道跑同一个循环,一跳一个请求,历史与本轮分开发', () async {
-      final bodies = <Map<String, dynamic>>[];
-      final others = <String>[];
-      final auth = <String?>{};
-      final mock = MockClient((req) async {
-        if (req.url.toString() != 'https://plana.test/api/agent/channel') {
-          others.add('${req.url}');
-          return http.Response('{}', 404);
-        }
-        auth.add(req.headers['Authorization']);
-        bodies.add(jsonDecode(req.body) as Map<String, dynamic>);
-        return channelSays(
-          bodies.length == 1
-              ? '```tool_call\n{"name": "search_artist", "arguments": {"artist_ids": ["B7"]}}\n```'
-              : '画好了\n```nai_draw\n{"positive": "__ARTIST_B7__, 1girl"}\n```',
-        );
-      });
-      final events = await run(mock, backend: true);
-
-      expect(others, isEmpty);
-      expect(auth, {'Bearer sid'});
-      expect(bodies, hasLength(2));
-      expect(bodies.first['model'], 'glm');
-      expect(bodies.first['image_model'], 'nai_v45_full');
-      expect(bodies.first['system'], contains('[可用工具]'));
-      expect(
-        [for (final m in bodies.first['history'] as List) m['role']],
-        ['user', 'assistant'],
-      );
-      expect(
-        [for (final m in bodies.last['messages'] as List) m['role']],
-        ['user', 'assistant', 'user'],
-        reason: '本轮的工具往返跟在用户那条后面',
-      );
-      expect(bodies.last['turn_id'], bodies.first['turn_id']);
-      final done = events.whereType<AgentDone>().single.result;
-      expect(done.positive, 'artist:rella, 1girl');
-      expect(done.replyText, '画好了');
-      expect(
-        agentRuntimeFor(
-          endpoint: null,
-          backendBase: 'https://plana.test',
-          sessionId: '',
-          backendModel: '',
-          imageModel: 'nai_v45_full',
-        ).route,
-        AgentTrace.routeBackend,
-      );
-    });
-
-    test('后端判为拒绝且重掷用尽、后端自己拒掉的请求:都不再降级重试', () async {
-      var n = 0;
-      final refused = MockClient((req) async {
-        n++;
-        return channelError({'message': '重掷 2 次后仍判为拒绝生成', 'code': 'refused'});
-      });
-      await expectLater(
-        run(refused, backend: true),
-        throwsA(
-          isA<AgentFailure>().having(
-            (e) => e.message,
-            'message',
-            '重掷 2 次后仍判为拒绝生成',
-          ),
-        ),
-      );
-      expect(n, 1);
-
-      n = 0;
-      final limited = MockClient((req) async {
-        n++;
-        return http.Response(
-          '{"detail": "生成太频繁了"}',
-          429,
-          headers: {'content-type': 'application/json; charset=utf-8'},
-        );
-      });
-      await expectLater(
-        run(limited, backend: true),
-        throwsA(isA<AgentFailure>()),
-      );
-      expect(n, 1);
-    });
-
-    test('后端模型上游一时出错:照常降级重试', () async {
-      var n = 0;
-      final mock = MockClient((req) async {
-        n++;
-        return n == 1
-            ? channelError({
-                'message': 'status_code: 503, model error: busy',
-                'code': 'upstream',
-                'status': 503,
-              })
-            : channelSays('好');
-      });
-      final events = await run(mock, backend: true);
-      expect(n, 2);
-      expect(events.whereType<AgentDone>().single.result.replyText, '好');
-    });
-
     test('出图轮不判拒绝', () async {
       var n = 0;
       final mock = MockClient((req) async {
@@ -2421,126 +2256,6 @@ void main() {
       final events = await run(mock);
       expect(n, 1);
       expect(events.whereType<AgentDone>().single.result.positive, '1girl');
-    });
-  });
-
-  group('后端模型通道', () {
-    PlanaChannelProvider provider() => PlanaChannelProvider(
-      baseUrl: 'https://plana.test',
-      sessionId: '',
-      model: 'glm',
-      imageModel: 'nai_v5_full',
-      turnId: 't1',
-    );
-    const sse = {'content-type': 'text/event-stream; charset=utf-8'};
-
-    Future<List<LlmText>> chat(http.Response r) => provider()
-        .chat(
-          const LlmRequest(
-            system: 's',
-            messages: [(role: 'user', content: 'x', images: [])],
-          ),
-          client: MockClient((req) async => r),
-        )
-        .toList();
-
-    test('请求体:messages 在 turnStart 处切成历史与本轮,图跟着本轮那条', () {
-      final body = provider().requestBody(
-        const LlmRequest(
-          system: 'sys',
-          messages: [
-            (role: 'user', content: '上一轮', images: []),
-            (role: 'assistant', content: '嗯', images: []),
-            (
-              role: 'user',
-              content: '照这几张画',
-              images: [
-                (mime: 'image/png', data: 'AAAA'),
-                (mime: 'image/jpeg', data: 'BBBB'),
-              ],
-            ),
-            (role: 'assistant', content: '查一下', images: []),
-          ],
-          turnStart: 2,
-        ),
-      );
-      expect(body['history'], [
-        {'role': 'user', 'content': '上一轮'},
-        {'role': 'assistant', 'content': '嗯'},
-      ]);
-      expect(body['messages'], [
-        // 老后端只认 image:放第一张;新后端认 images
-        {
-          'role': 'user',
-          'content': '照这几张画',
-          'image': {'mime': 'image/png', 'data': 'AAAA'},
-          'images': [
-            {'mime': 'image/png', 'data': 'AAAA'},
-            {'mime': 'image/jpeg', 'data': 'BBBB'},
-          ],
-        },
-        {'role': 'assistant', 'content': '查一下'},
-      ]);
-      expect(body['system'], 'sys');
-      expect(body['turn_id'], 't1');
-      expect(body['image_model'], 'nai_v5_full');
-    });
-
-    test('心跳行不认,final 一帧给全文与原生思考', () async {
-      final frames = await chat(
-        http.Response(
-          ': open\n\n: ping\n\nevent: final\ndata: {"text": "好的", "reasoning": "想"}\n\n',
-          200,
-          headers: sse,
-        ),
-      );
-      expect(frames, [(text: '好的', reasoning: '想')]);
-    });
-
-    test('error 事件原样报;重掷过的拒绝、等满的超时不再降级重试,上游错可以', () async {
-      Future<AgentFailure> failure(Map<String, Object?> data) async {
-        try {
-          await chat(
-            http.Response(
-              'event: error\ndata: ${jsonEncode(data)}\n\n',
-              200,
-              headers: sse,
-            ),
-          );
-        } on AgentFailure catch (e) {
-          return e;
-        }
-        fail('应该抛 AgentFailure');
-      }
-
-      final refused = await failure({'message': '判为拒绝', 'code': 'refused'});
-      expect((refused.message, refused.retryable), ('判为拒绝', false));
-      final timeout = await failure({'message': '没有回复', 'code': 'timeout'});
-      expect(timeout.retryable, isFalse);
-      final upstream = await failure({
-        'message': 'status_code: 429, model error: quota',
-        'code': 'upstream',
-        'status': 429,
-      });
-      expect(upstream.message, 'status_code: 429, model error: quota');
-      expect((upstream.status, upstream.retryable), (429, true));
-    });
-
-    test('后端自己拒的 HTTP 错不重试,网关错可以;没等到结果就断了要报', () async {
-      for (final (status, retry) in [(413, false), (429, false), (502, true)]) {
-        await expectLater(
-          chat(http.Response('{"detail": "x"}', status)),
-          throwsA(
-            isA<AgentFailure>()
-                .having((e) => e.status, 'status', status)
-                .having((e) => e.retryable, 'retryable', retry),
-          ),
-        );
-      }
-      await expectLater(
-        chat(http.Response(': open\n\n', 200, headers: sse)),
-        throwsA(isA<AgentFailure>()),
-      );
     });
   });
 
@@ -3651,17 +3366,14 @@ void main() {
   });
 
   group('模型门禁', () {
-    // Anima / Krea 的提示词体系与 NAI 是两套,助手的预设、工具、nai_draw 围栏
-    // 全是按 NAI 写的。硬跑出得来东西,但对那两个模型基本等于没写。
     test('NAI 两条线放行', () {
       expect(assistantSupportsModel('NAI 4.5 Full'), isTrue);
-      expect(assistantSupportsModel('NAI 5 Full'), isTrue);
-      expect(assistantSupportsModel(''), isTrue);
+      expect(assistantSupportsModel('NAI 5.0 Full'), isTrue);
     });
 
-    test('Anima / Krea 挡住', () {
-      expect(assistantSupportsModel('Anima'), isFalse);
-      expect(assistantSupportsModel('Krea 2'), isFalse);
+    test('空型号与已停用的画布型号不可用于助手', () {
+      expect(assistantSupportsModel(''), isFalse);
+      expect(assistantSupportsModel('Discontinued Model'), isFalse);
     });
   });
 
@@ -3939,7 +3651,7 @@ void main() {
       final failed =
           AgentTrace(
               startedAt: 1,
-              route: AgentTrace.routeBackend,
+              route: AgentTrace.routeCustom,
               userText: '再来',
               settings: <String, Object?>{},
             )
@@ -3967,7 +3679,6 @@ void main() {
         '第 1 跳',
         'search_character',
         '第 2 轮',
-        '后端渠道',
         '失败:连接后端超时',
         '下一轮会带上的上下文',
         'artist:wlop',
@@ -4108,223 +3819,6 @@ void main() {
     });
   });
 
-  group('可选模型列表', () {
-    // 这张表是后端下发的,app 只挑三样字段。挑错了不会崩,只会在顶栏显示一个
-    // 看不出是哪一代的名字(「GLM」而不是「GLM 5.3 Flash」),所以拿真实形状钉住。
-    Map<String, dynamic> live() => {
-      'active': 'deepseek',
-      'choices': {
-        'deepseek': {
-          // 后端写的是全角括号,去括号那条规则必须按真实形状钉
-          'label': 'DeepSeek v4 flash（commandcode）',
-          'short_label': 'DeepSeek',
-          'model': 'deepseek-v4-flash@commandcode',
-          'recommended': true,
-          'aliases': ['ds'],
-        },
-        'gemini': {
-          'label': 'Gemini(3.7 Flash Vertex)',
-          'short_label': 'Gemini',
-          'name': 'Gemini 3.7 Flash',
-          'model': 'gemini-3.7-flash@vertex',
-        },
-        'chatgpt': {
-          'label': 'ChatGPT(gpt-5.6-luna)',
-          'name': 'GPT-5.6 Luna',
-          'model': 'gpt-5.6-luna',
-        },
-        'glm': {
-          'label': 'GLM 5.3 Flash(commandcode)',
-          'name': 'GLM 5.3 Flash',
-          'recommended': true,
-          'model': 'glm-5.3-flash@commandcode',
-        },
-      },
-    };
-
-    test('显示名:有 name 用 name,没有就把 label 的括号说明去掉', () {
-      final l = parseAgentModels(live());
-      expect(l.byKey('gemini')!.name, 'Gemini 3.7 Flash');
-      // deepseek 没配 name,得靠去括号得到完整型号,不能显示成整条 label
-      expect(l.byKey('deepseek')!.name, 'DeepSeek v4 flash');
-    });
-
-    test('label 也没有就退回 key,不显示空白', () {
-      final l = parseAgentModels({
-        'choices': {
-          'mystery': {'model': 'x'},
-        },
-      });
-      expect(l.byKey('mystery')!.name, 'mystery');
-    });
-
-    test('推荐的排前面,同档保持后端顺序', () {
-      final l = parseAgentModels(live());
-      expect(
-        [for (final c in l.choices) c.key],
-        ['deepseek', 'glm', 'gemini', 'chatgpt'],
-      );
-      expect(l.byKey('glm')!.recommended, isTrue);
-      expect(l.byKey('gemini')!.recommended, isFalse);
-    });
-
-    test('后端还没加 recommended 也照常出表 —— 只是没角标', () {
-      final j = live();
-      for (final v in (j['choices'] as Map).values) {
-        (v as Map).remove('recommended');
-      }
-      final l = parseAgentModels(j);
-      expect(l.choices.length, 4);
-      expect(l.choices.every((c) => !c.recommended), isTrue);
-      expect([for (final c in l.choices) c.key].first, 'deepseek');
-    });
-
-    test('形状不对不能整页打不开:少一条好过全没有', () {
-      expect(parseAgentModels(const {}).choices, isEmpty);
-      expect(parseAgentModels(const {'choices': 'nope'}).choices, isEmpty);
-      final mixed = parseAgentModels(const {
-        'choices': {
-          'ok': {'name': 'OK'},
-          'bad': 'not a map',
-        },
-      });
-      expect([for (final c in mixed.choices) c.key], ['ok']);
-    });
-
-    test('active 读得出来 —— 没自己选过时顶栏显示的就是它', () {
-      expect(parseAgentModels(live()).active, 'deepseek');
-    });
-
-    test('渠道近况:认得的照读,没有或认不出都是 unknown', () {
-      final l = parseAgentModels(const {
-        'choices': {
-          'a': {'name': 'A', 'health': 'down'},
-          'b': {'name': 'B', 'health': 'flaky'},
-          'c': {'name': 'C'},
-        },
-        'free_choices': {
-          'a': {'name': 'A', 'health': 'ok'},
-        },
-      });
-      expect(l.byKey('a')!.health, ModelHealth.down);
-      expect(l.byKey('b')!.health, ModelHealth.unknown);
-      expect(l.byKey('c')!.health, ModelHealth.unknown);
-      expect(l.free.single.health, ModelHealth.ok);
-    });
-
-    // 给 [free] 里那几条标上 free。live() 里有的条目推断成 Map<String, String>,
-    // 塞不进 bool,所以整份重建
-    Map<String, dynamic> withFree(Set<String> free) {
-      final j = live();
-      j['choices'] = {
-        for (final e in (j['choices'] as Map).entries)
-          e.key: {...e.value as Map, if (free.contains(e.key)) 'free': true},
-      };
-      return j;
-    }
-
-    Future<ProviderContainer> container({
-      required bool authorized,
-      required String pinned,
-      Set<String> free = const {},
-    }) async {
-      final j = withFree(free);
-      final c = ProviderContainer(
-        overrides: [
-          assistantBotAuthorizedProvider.overrideWithValue(authorized),
-          agentModelsProvider.overrideWith((ref) async => parseAgentModels(j)),
-          assistantModelPrefProvider.overrideWith(() => _PinnedPref(pinned)),
-        ],
-      );
-      addTearDown(c.dispose);
-      await c.read(agentModelsProvider.future);
-      await c.read(assistantModelPrefProvider.future);
-      return c;
-    }
-
-    test('free 读得出来,没写就是不免费', () {
-      final l = parseAgentModels(withFree({'glm'}));
-      expect(l.byKey('glm')!.free, isTrue);
-      expect(l.byKey('deepseek')!.free, isFalse);
-      expect([for (final c in l.free) c.key], ['glm']);
-    });
-
-    test('后端一条免费的都没标:没授权时后端渠道不算,顶栏就是没选', () async {
-      Future<AgentModelChoice?> shown({
-        required bool authorized,
-        required String pinned,
-      }) async => (await container(
-        authorized: authorized,
-        pinned: pinned,
-      )).read(assistantModelProvider);
-
-      expect((await shown(authorized: true, pinned: 'glm'))?.key, 'glm');
-      expect((await shown(authorized: true, pinned: ''))?.key, 'deepseek');
-      expect(await shown(authorized: false, pinned: 'glm'), isNull);
-      // 没选过时也不能拿后端默认那条顶上
-      expect(await shown(authorized: false, pinned: ''), isNull);
-      final c = await container(authorized: false, pinned: '');
-      expect(c.read(assistantBackendAvailableProvider), isFalse);
-      expect(c.read(assistantModelKeyProvider), '');
-    });
-
-    test('没授权只在免费的里挑,发的 key 跟显示的那条走', () async {
-      Future<(String?, String)> pick(String pinned, Set<String> free) async {
-        final c = await container(
-          authorized: false,
-          pinned: pinned,
-          free: free,
-        );
-        expect(c.read(assistantBackendAvailableProvider), isTrue);
-        return (
-          c.read(assistantModelProvider)?.key,
-          c.read(assistantModelKeyProvider),
-        );
-      }
-
-      // 选过的免费:就是它
-      expect(await pick('gemini', {'gemini', 'glm'}), ('gemini', 'gemini'));
-      // 选过的不免费:后端默认免费就用默认
-      expect(await pick('chatgpt', {'deepseek', 'glm'}), (
-        'deepseek',
-        'deepseek',
-      ));
-      // 默认也不免费:取第一条免费的(推荐在前),而且不能发空串让后端用默认
-      expect(await pick('', {'gemini', 'glm'}), ('glm', 'glm'));
-    });
-
-    test('有授权时免费标记不影响选择', () async {
-      final c = await container(
-        authorized: true,
-        pinned: 'chatgpt',
-        free: {'glm'},
-      );
-      expect(c.read(assistantModelProvider)?.key, 'chatgpt');
-      expect(c.read(assistantModelKeyProvider), 'chatgpt');
-      final d = await container(authorized: true, pinned: '', free: {'glm'});
-      expect(d.read(assistantModelProvider)?.key, 'deepseek');
-      // 没选过照旧发空串,让后端用全局默认
-      expect(d.read(assistantModelKeyProvider), '');
-    });
-
-    test('有 free_choices 时没授权按它列:同 key 换名、只在免费表的也列', () {
-      final j = withFree({'gemini'});
-      j['free_choices'] = {
-        'glm': {'name': 'GLM 5.3 Flash', 'recommended': true},
-        'gemini': {'name': 'Gemini 3.8 Flash'},
-        'haiku55': {'label': 'Claude Haiku 5.5(官方)'},
-      };
-      final l = parseAgentModels(j);
-      expect([for (final c in l.free) c.key], ['glm', 'gemini', 'haiku55']);
-      expect(l.free.every((c) => c.free), isTrue);
-      expect(l.pick('gemini', authorized: false)!.name, 'Gemini 3.8 Flash');
-      expect(l.pick('haiku55', authorized: false)!.name, 'Claude Haiku 5.5');
-      // 授权那边照旧用 choices 的名字,也没有 haiku55
-      expect(l.pick('gemini', authorized: true)!.name, 'Gemini 3.7 Flash');
-      expect(l.byKey('haiku55'), isNull);
-    });
-  });
-
   test('replaceCharacters 原样恢复,连 id 一起', () async {
     final n = await _notifier();
     final snap = [
@@ -4337,13 +3831,4 @@ void main() {
     expect(n.state.characters.single.id, 'keep-me');
     expect(n.state.characters.single.positive, 'old');
   });
-}
-
-class _PinnedPref extends AssistantModelPrefNotifier {
-  _PinnedPref(this.key);
-
-  final String key;
-
-  @override
-  Future<String> build() async => key;
 }

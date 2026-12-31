@@ -3,8 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/auth/auth_mode.dart';
-import '../../core/auth/bot_session_store.dart';
 import '../../core/auth/nai_keys.dart';
 import '../../core/auth/token_probe.dart';
 import '../../core/auth/token_store.dart';
@@ -21,7 +19,6 @@ import '../../core/theme/theme_settings.dart';
 import '../../core/ui/expand_body.dart';
 import '../../core/ui/press_scale.dart';
 import '../../core/ui/theme_swatches.dart';
-import '../profile/bot_auth_panel.dart';
 import '../profile/widgets/credential_login_sheet.dart';
 import '../profile/widgets/token_status.dart';
 import '../shell/float_theme_intro.dart';
@@ -100,14 +97,9 @@ class _WelcomePageState extends ConsumerState<WelcomePage> {
     _next();
   }
 
-  /// 收尾:兜底接入方式 → 记「引导已过」→ gate 换主界面(重看模式则自己退)。
-  /// 全程没选接入方式的按直连处理,否则 gate 会把人又弹回来。
   void _finish() {
     if (_finishing) return;
     setState(() => _finishing = true);
-    if (ref.read(authModeProvider).value == null) {
-      ref.read(authModeProvider.notifier).set(AuthMode.token);
-    }
     ref
         .read(genSettingsProvider.notifier)
         .patch(
@@ -124,14 +116,8 @@ class _WelcomePageState extends ConsumerState<WelcomePage> {
   Widget build(BuildContext context) {
     final scheme = context.scheme;
     final last = _index == _pageCount - 1;
-    final mode = ref.watch(authModeProvider).value;
     final hasToken = (ref.watch(tokenProvider).value ?? '').isNotEmpty;
-    final hasBot = ref.watch(botSessionProvider).value != null;
-
-    // 接入页存了令牌或完成 Bot 授权才放行,都没有只能走「暂时跳过」;
-    // 已在用 Bot 生成的(重看)直接放行。
-    final needPick =
-        _index == 2 && !hasToken && !hasBot && mode != AuthMode.bot;
+    final needPick = _index == 2 && !hasToken;
     final notifyPage = _hasNotifyStep && _index == 3;
     final doneIndex = _hasNotifyStep ? 4 : 3;
 
@@ -213,12 +199,7 @@ class _WelcomePageState extends ConsumerState<WelcomePage> {
                           )
                         : needPick
                         ? TextButton(
-                            onPressed: () {
-                              ref
-                                  .read(authModeProvider.notifier)
-                                  .set(AuthMode.token);
-                              _next();
-                            },
+                            onPressed: _next,
                             child: Text(context.l10n.skipForNow),
                           )
                         : null,
@@ -491,9 +472,7 @@ class _AppearanceStep extends ConsumerWidget {
 
 // ── 3 接入(就地配完,不跳页) ────────────────
 
-/// 接入页的三个选项。官方 / 第三方都是直连令牌([AuthMode.token]),
-/// 第三方的地址跟令牌一起存(见 [NaiKey.endpoint])。
-enum _Route { official, third, bot }
+enum _Route { official, third }
 
 class _AccessStep extends ConsumerStatefulWidget {
   const _AccessStep({required this.active});
@@ -510,9 +489,7 @@ class _AccessStepState extends ConsumerState<_AccessStep> {
   bool _obscure = true;
   bool _saving = false;
 
-  late _Route _route = ref.read(authModeProvider).value == AuthMode.bot
-      ? _Route.bot
-      : _Route.official;
+  _Route _route = _Route.official;
 
   bool get _third => _route == _Route.third;
 
@@ -556,9 +533,7 @@ class _AccessStepState extends ConsumerState<_AccessStep> {
     Haptics.selection();
   }
 
-  /// 换选项。官方 ↔ 第三方先把探测结果清掉 —— 那是刚才查官方留下的,
-  /// 挂在第三方那一栏下面就是张冠李戴。选中的那条已经配好就直接切过去,
-  /// 没配好的等保存令牌 / 授权成功时再切。
+  /// 切换接口后清除上一个接口的令牌探测结果。
   void _select(_Route route) {
     if (route == _route) return;
     final wasThird = _third;
@@ -569,12 +544,6 @@ class _AccessStepState extends ConsumerState<_AccessStep> {
     if (_third != wasThird) {
       _probe.reset();
       if (!_third) _probe.input(_tokenCtrl.text);
-    }
-    final auth = ref.read(authModeProvider.notifier);
-    if (route == _Route.bot) {
-      if (ref.read(botSessionProvider).value != null) auth.set(AuthMode.bot);
-    } else if ((ref.read(tokenProvider).value ?? '').isNotEmpty) {
-      auth.set(AuthMode.token);
     }
     Haptics.selection();
   }
@@ -645,12 +614,11 @@ class _AccessStepState extends ConsumerState<_AccessStep> {
     await ref.read(naiKeysStoreProvider.notifier).add(t, endpoint: url);
     if (!mounted) return;
     setState(() => _saving = false);
-    await ref.read(authModeProvider.notifier).set(AuthMode.token);
     if (mounted) Haptics.selection();
   }
 
   /// 邮箱密码登录:sheet 里已换 JWT 并落盘,这里回填输入框(触发档位
-  /// 查询)+ 把接入方式定为直连,与手动保存令牌走完同样的收尾。
+  /// 查询)。
   ///
   /// 只在官方那一路露出:登录走的是 NAI 官方账号体系,中转站不发这种账号。
   Future<void> _credentialLogin() async {
@@ -658,13 +626,11 @@ class _AccessStepState extends ConsumerState<_AccessStep> {
     if (jwt == null || !mounted) return;
     _tokenCtrl.text = jwt;
     _tokenCtrl.selection = TextSelection.collapsed(offset: jwt.length);
-    await ref.read(authModeProvider.notifier).set(AuthMode.token);
   }
 
   @override
   Widget build(BuildContext context) {
     final keys = ref.watch(naiKeysStoreProvider).value ?? const <NaiKey>[];
-    final session = ref.watch(botSessionProvider).value;
     final scheme = context.scheme;
     final saved = context.l10n.statusSaved;
 
@@ -692,41 +658,6 @@ class _AccessStepState extends ConsumerState<_AccessStep> {
             selected: _third,
             onSelect: () => _select(_Route.third),
             child: _tokenForm(context, scheme, third: true),
-          ),
-          const SizedBox(height: 10),
-          // 卡内直接取码授权;授权成功由面板把接入方式切到 Bot
-          _AccessCard(
-            icon: Icons.smart_toy_outlined,
-            title: context.l10n.useBotAccount,
-            note: session != null ? '已授权' : null,
-            selected: _route == _Route.bot,
-            onSelect: () => _select(_Route.bot),
-            child: BotAuthPanel(
-              key: const ValueKey('welcome-bot-auth'),
-              idleBuilder: (start, loading) => session != null
-                  ? Text(
-                      '账号 ${session.botUserId ?? '—'}',
-                      style: context.texts.labelMedium!.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    )
-                  : FilledButton.icon(
-                      onPressed: start,
-                      icon: loading
-                          ? const SizedBox.square(
-                              dimension: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.smart_toy_outlined, size: 18),
-                      label: const Text('获取授权码'),
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(46),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(23),
-                        ),
-                      ),
-                    ),
-            ),
           ),
         ],
       ),
@@ -945,7 +876,7 @@ class _AccessCard extends StatelessWidget {
   /// 选中后展开的表单。
   final Widget child;
 
-  /// 右侧状态角标(已保存 / 已授权)。
+  /// 右侧状态角标(已保存)。
   final String? note;
 
   @override
@@ -1015,7 +946,6 @@ class _AccessCard extends StatelessWidget {
             ),
             // 三张卡一直挂着、按比例展开收起;对称曲线让一张长多少另一张
             // 就缩多少,总高度单调变化,居中的页面不会上下晃。
-            // 卡内后续的高度变化(取到授权码等)交给里面的 AnimatedSize。
             ExpandBody(
               expanded: selected,
               curve: Curves.easeInOutCubic,

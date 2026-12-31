@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:convert';
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -7,8 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/ui/app_modals.dart';
-import '../../core/auth/bot_session_store.dart';
-import '../../core/net/backend_client.dart';
 import '../../core/net/remote_image.dart';
 import '../../core/store/app_stores.dart';
 import '../../core/store/ui_prefs.dart';
@@ -31,10 +29,9 @@ import '../generate/prompt_sections.dart' show withMainRow;
 import '../generate/style_recipes.dart';
 import '../import/image_metadata.dart' show extractImageMetadata;
 import '../generate/widgets/common.dart'
-    show confirmDialog, hintSnack, measureText, sharedAxisRoute;
+    show hintSnack, measureText, sharedAxisRoute;
 import 'artist_models.dart';
 import 'image_prompt.dart';
-import 'public_tags.dart';
 import 'tag_library.dart';
 import 'tag_models.dart';
 import 'tag_preview_gen.dart';
@@ -53,7 +50,7 @@ typedef TagDraft = ({
 });
 
 /// 条目编辑器(创建/编辑统一,4 分类字段差异由配置驱动),字段全部平铺:
-/// 头部(返回/标题/已发布)→ 本体卡(预览图 + 名称/别名/标签 + 上传/图库/生成)
+/// 头部(返回/标题)→ 本体卡(预览图 + 名称/别名/标签 + 上传/图库/生成)
 /// → 提示词卡 →(画风)适用模型 / 推荐参数 → 编辑态管理动作行 → 底部按钮矩阵。
 /// 必填未齐时主按钮视觉禁用但可点(点了把缺的字段描红);
 /// 收藏副本(favorited)内容只读、仅标签可改。
@@ -133,7 +130,7 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
     },
   );
 
-  final int _cover = 0; // 封面槽(保存时排首位,发布传封面图)
+  final int _cover = 0; // 封面槽(保存时排首位)
   int _promptTab = 0; // 0 = 正向, 1 = 负面
   bool _validationVisible = false;
   bool _busy = false;
@@ -240,7 +237,6 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
     String? id,
     String? name,
     TagOrigin? origin,
-    String? publicId,
   }) async {
     final eid = id ?? _entryId;
     return TagEntry(
@@ -253,8 +249,7 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
       tags: _tags.toList()..sort(),
       models: normalizeArtistModels(_models.toList()),
       origin: origin ?? _edit?.origin ?? TagOrigin.local,
-      publicId:
-          publicId ?? (origin == TagOrigin.local ? null : _edit?.publicId),
+      publicId: origin == TagOrigin.local ? null : _edit?.publicId,
       previews: await _buildPreviews(eid),
       createdAt: _edit?.createdAt ?? DateTime.now().millisecondsSinceEpoch,
       createdBy: _edit?.createdBy,
@@ -282,8 +277,6 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
     setState(() => _busy = true);
     try {
       await op();
-    } on BackendException catch (e) {
-      if (mounted) hintSnack(context, e.message, icon: Icons.error_outline);
     } catch (e) {
       if (mounted) {
         hintSnack(context, friendlyError(e), icon: Icons.error_outline);
@@ -368,169 +361,6 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
     });
   }
 
-  Future<String?> _coverPreviewBase64() async {
-    if (_slots.isEmpty) return null;
-    final s = _slots[_cover < _slots.length ? _cover : 0];
-    if (s.bytes != null) return base64Encode(s.bytes!);
-    final r = s.ref;
-    if (r != null && r.isNotEmpty && !r.startsWith('http')) {
-      try {
-        return base64Encode(await File(r).readAsBytes());
-      } catch (_) {}
-    }
-    return null;
-  }
-
-  /// 发布前提醒。**按类目分文案**,对齐 web `PublishGuidelinesDialog` ——
-  /// 原先是一份「内容为本人创作/提示词不含违规/发布后所有用户可见」的通用话术,
-  /// 三条都对,但没一条告诉用户**这一类**具体该怎么整理,读完还是不知道该改什么。
-  ///
-  /// 措辞跟着 app 自己的类目名走:web 那边叫「画师串」,app 一路叫「画风」,
-  /// 提醒里跟着叫画风,免得弹窗自造一个用户在别处没见过的词。
-  Future<bool> _publishGuidelines() {
-    final isChar = widget.cat == TagCategory.character;
-    final bullets = isChar
-        ? const [
-            '必须是原创角色(OC),请勿上传二创 / 同人角色',
-            '仅保留与角色外貌相关的提示词(服装 / 发型 / 瞳色等),'
-                '请去除场景 / 背景 / 动作等无关内容',
-            '尽量避免明显 R18 / 裸露描写,保持适度',
-          ]
-        : const [
-            '请先自行测试过画风效果,确认品质后再发布',
-            '未经原作者授权请勿搬运他人发布的画风',
-            '剔除与画风无关的 tag(角色 / 动作 / 构图等),仅描述画风',
-          ];
-    final name = _name.text.trim();
-    return confirmDialog(
-      context,
-      title: isChar ? '发布到公共角色库' : '发布到公共画风库',
-      message: [
-        '发布前请阅读以下规范\n',
-        for (final b in bullets) '· $b',
-        if (name.isNotEmpty) '\n即将发布:$name',
-      ].join('\n'),
-      confirmLabel: '我已确认,发布',
-      danger: false, // 发布不毁数据,别用红底吓人
-    );
-  }
-
-  /// 创建态「保存并发布」:发布成功后本地落 created 副本(对齐 web)。
-  Future<void> _publish() async {
-    if (_guardValidation()) return;
-    final session = ref.read(botSessionProvider).value;
-    if (session == null) {
-      hintSnack(
-        context,
-        context.l10n.notAvailableYet,
-        icon: Icons.cloud_off_outlined,
-      );
-      return;
-    }
-    if (!_slots.any((s) => s.filled)) {
-      hintSnack(context, '发布需要一张预览图', icon: Icons.image_not_supported_outlined);
-      return;
-    }
-    if (!await _publishGuidelines()) return;
-    await _run(() async {
-      final client = ref.read(backendClientProvider);
-      final preview = await _coverPreviewBase64();
-      final String publicId;
-      var finalName = _name.text.trim();
-      if (widget.cat == TagCategory.character) {
-        publicId = await client.createPublicOc(
-          sessionId: session.sessionId,
-          zhName: finalName,
-          aliases: _aliases,
-          tagGroup: _positive.text.trim(),
-          negativePrompt: _negative.text.trim(),
-          previewBase64: preview,
-          createdBy: session.botUserId,
-        );
-      } else {
-        final r = await client.createPublicArtist(
-          sessionId: session.sessionId,
-          name: finalName,
-          artistString: _positive.text.trim(),
-          negative: _negative.text.trim(),
-          previewBase64: preview,
-          addedBy: session.botUserId,
-          models: normalizeArtistModels(_models.toList()),
-          recipe: _recipe?.toJson(),
-        );
-        publicId = r.id;
-        finalName = r.name;
-      }
-      await ref
-          .read(tagLibraryProvider.notifier)
-          .upsert(
-            await _buildEntry(
-              name: finalName,
-              origin: TagOrigin.created,
-              publicId: publicId,
-            ),
-          );
-      ref.invalidate(publicTagsProvider(widget.cat));
-      _rememberCategory();
-      if (!mounted) return;
-      Navigator.pop(context);
-      hintSnack(context, '已发布到公共库', icon: Icons.public);
-    });
-  }
-
-  /// 编辑 created「保存并同步」:同步服务端 + 更新本地副本。
-  Future<void> _syncPublic() async {
-    if (_guardValidation()) return;
-    final session = ref.read(botSessionProvider).value;
-    if (session == null) {
-      hintSnack(
-        context,
-        context.l10n.notAvailableYet,
-        icon: Icons.cloud_off_outlined,
-      );
-      return;
-    }
-    await _run(() async {
-      final client = ref.read(backendClientProvider);
-      // 预览:本轮换了新图(内存字节)才重传
-      final coverSlot = _slots.isNotEmpty
-          ? _slots[_cover < _slots.length ? _cover : 0]
-          : null;
-      final preview = coverSlot?.bytes != null
-          ? base64Encode(coverSlot!.bytes!)
-          : null;
-      if (widget.cat == TagCategory.character) {
-        await client.updatePublicOc(
-          sessionId: session.sessionId,
-          enName: _edit!.publicId!,
-          zhName: _name.text.trim(),
-          aliases: _aliases,
-          tagGroup: _positive.text.trim(),
-          negativePrompt: _negative.text.trim(),
-          previewBase64: preview,
-        );
-      } else {
-        await client.updatePublicArtist(
-          sessionId: session.sessionId,
-          id: _edit!.publicId!,
-          artistString: _positive.text.trim(),
-          negative: _negative.text.trim(),
-          previewBase64: preview,
-          // 空列表照发:用户取消掉全部标注 = 改回通用,和「本次不改」不是一回事
-          models: normalizeArtistModels(_models.toList()),
-          // 同理,清掉推荐参数要发 {}
-          recipe: _recipe?.toJson() ?? const {},
-        );
-      }
-      await ref.read(tagLibraryProvider.notifier).upsert(await _buildEntry());
-      ref.invalidate(publicTagsProvider(widget.cat));
-      if (!mounted) return;
-      Navigator.pop(context);
-      hintSnack(context, '已保存并同步', icon: Icons.cloud_done_outlined);
-    });
-  }
-
-  /// 存为脱钩本地副本(编辑 created 次按钮 / favorited 管理行)。
   Future<void> _saveAsCopy() async {
     if (_guardValidation()) return;
     await _run(() async {
@@ -547,178 +377,11 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
     });
   }
 
-  Future<void> _unpublish() async {
-    final edit = _edit!;
-    final ok = await confirmDialog(
-      context,
-      title: '撤回公共发布',
-      message: '将从公共库撤回「${edit.name}」，本地会保留一份可继续编辑的副本。',
-      confirmLabel: '撤回',
-    );
-    if (!ok || !mounted) return;
-    final session = ref.read(botSessionProvider).value;
-    if (session == null) {
-      hintSnack(
-        context,
-        context.l10n.notAvailableYet,
-        icon: Icons.cloud_off_outlined,
-      );
-      return;
-    }
-    await _run(() async {
-      final client = ref.read(backendClientProvider);
-      if (widget.cat == TagCategory.character) {
-        await client.deletePublicOc(session.sessionId, edit.publicId!);
-      } else {
-        await client.deletePublicArtist(session.sessionId, edit.publicId!);
-      }
-      await ref
-          .read(tagLibraryProvider.notifier)
-          .upsert(
-            edit.copyWith(
-              origin: TagOrigin.local,
-              publicId: TagEntry.clearPublicId,
-            ),
-          );
-      ref.invalidate(publicTagsProvider(widget.cat));
-      if (!mounted) return;
-      Navigator.pop(context);
-      hintSnack(context, '已撤回发布,本地保留', icon: Icons.undo);
-    });
-  }
-
-  /// 转让所有者:说明 + ID 输入 + 红色确认,单弹窗完成。
-  Future<void> _transfer() async {
-    final edit = _edit!;
-    final input = TextEditingController();
-    final target = await showAppDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(
-              Icons.manage_accounts_outlined,
-              size: 20,
-              color: context.scheme.primary,
-            ),
-            const SizedBox(width: 8),
-            const Text('转让所有者'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text.rich(
-              TextSpan(
-                text: '把「${edit.name}」的所有权转让给其他用户,转让后你将',
-                children: [
-                  TextSpan(
-                    text: '失去管理权',
-                    style: TextStyle(
-                      color: context.scheme.error,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const TextSpan(text: '(不能再编辑/撤回此条目)。'),
-                ],
-              ),
-              style: context.texts.bodySmall!.copyWith(height: 1.5),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: input,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(
-                isDense: true,
-                labelText: '新主人 ID(QQ 号)',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(context.l10n.cancel),
-          ),
-          ValueListenableBuilder(
-            valueListenable: input,
-            builder: (context, v, _) => FilledButton(
-              onPressed: v.text.trim().isEmpty
-                  ? null
-                  : () => Navigator.pop(context, v.text.trim()),
-              style: FilledButton.styleFrom(
-                backgroundColor: context.scheme.error,
-                foregroundColor: context.scheme.onError,
-              ),
-              child: const Text('确认转让'),
-            ),
-          ),
-        ],
-      ),
-    );
-    input.dispose();
-    if (target == null || target.isEmpty || !mounted) return;
-    final session = ref.read(botSessionProvider).value;
-    if (session == null) {
-      hintSnack(
-        context,
-        context.l10n.notAvailableYet,
-        icon: Icons.cloud_off_outlined,
-      );
-      return;
-    }
-    await _run(() async {
-      final client = ref.read(backendClientProvider);
-      try {
-        if (widget.cat == TagCategory.character) {
-          await client.updatePublicOc(
-            sessionId: session.sessionId,
-            enName: edit.publicId!,
-            createdBy: target,
-          );
-        } else {
-          await client.updatePublicArtist(
-            sessionId: session.sessionId,
-            id: edit.publicId!,
-            addedBy: target,
-          );
-        }
-      } on BackendException catch (e) {
-        if (e.status == 404) throw BackendException('公共库里已没有这条');
-        rethrow;
-      }
-      ref.invalidate(publicTagsProvider(widget.cat));
-      if (!mounted) return;
-      Navigator.pop(context);
-      hintSnack(context, '已转让', icon: Icons.manage_accounts_outlined);
-    });
-  }
-
   Future<void> _delete() async {
     final edit = _edit!;
-    final isCreated = edit.origin == TagOrigin.created && edit.publicId != null;
     final ok = await confirmDeleteTagEntries(context, [edit]);
     if (!ok || !mounted) return;
     await _run(() async {
-      if (isCreated) {
-        final session = ref.read(botSessionProvider).value;
-        if (session == null) throw BackendException('暂未开放');
-        final client = ref.read(backendClientProvider);
-        try {
-          if (widget.cat == TagCategory.character) {
-            await client.deletePublicOc(session.sessionId, edit.publicId!);
-          } else {
-            await client.deletePublicArtist(session.sessionId, edit.publicId!);
-          }
-        } on BackendException catch (e) {
-          // 公共条目早被删了(404):当作已删,接着删本地副本
-          if (e.status != 404) rethrow;
-        }
-        ref.invalidate(publicTagsProvider(widget.cat));
-      }
       await ref.read(tagLibraryProvider.notifier).remove(edit.id);
       if (!mounted) return;
       Navigator.pop(context);
@@ -730,10 +393,8 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
 
   void _suggestCode() {
     final lib = ref.read(tagLibraryProvider).value;
-    final pub = ref.read(publicTagsProvider(TagCategory.artist)).value;
     final occupied = <String>{
       ...?lib?.of(TagCategory.artist).map((e) => e.name),
-      ...?pub?.map((e) => e.name),
     };
     final code = suggestArtistCode(occupied);
     if (code == null) {
@@ -1189,11 +850,7 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
         });
       } catch (e) {
         if (mounted) {
-          hintSnack(
-            context,
-            e is BackendException ? e.message : friendlyError(e),
-            icon: Icons.error_outline,
-          );
+          hintSnack(context, friendlyError(e), icon: Icons.error_outline);
         }
         break;
       }
@@ -1369,7 +1026,6 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
   }
 
   Widget _header(ColorScheme scheme) {
-    final isCreated = _edit?.origin == TagOrigin.created;
     final titleText = _isEdit
         ? context.l10n.editInCat(_def.label)
         : context.l10n.newInCat(_def.label);
@@ -1457,23 +1113,6 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
           ),
           const SizedBox(width: 10),
           Flexible(child: titleChip),
-          if (isCreated) ...[
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: context.solidFill(scheme.primaryContainer),
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: Text(
-                '已发布',
-                style: context.texts.labelSmall!.copyWith(
-                  color: context.onSolidFill(scheme.onPrimaryContainer),
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
           if (_locked) ...[
             const SizedBox(width: 8),
             Icon(Icons.lock_outline, size: 16, color: scheme.onSurfaceVariant),
@@ -2448,24 +2087,6 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
       side: BorderSide(color: scheme.error.withValues(alpha: .24)),
     );
     final buttons = <Widget>[
-      if (origin == TagOrigin.created) ...[
-        FilledButton.icon(
-          onPressed: _busy ? null : _unpublish,
-          style: pageBtnStyle,
-          icon: Icon(Icons.undo, size: 17, color: scheme.onSurfaceVariant),
-          label: const Text('取消发布'),
-        ),
-        FilledButton.icon(
-          onPressed: _busy ? null : _transfer,
-          style: pageBtnStyle,
-          icon: Icon(
-            Icons.manage_accounts_outlined,
-            size: 17,
-            color: scheme.onSurfaceVariant,
-          ),
-          label: const Text('转让'),
-        ),
-      ],
       if (origin == TagOrigin.favorited)
         FilledButton.icon(
           onPressed: _busy ? null : _saveAsCopy,
@@ -2490,31 +2111,6 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
     );
   }
 
-  // ---- Footer ----
-
-  Widget _secondaryBtn(
-    ColorScheme scheme, {
-    required IconData icon,
-    required String label,
-    required VoidCallback onPressed,
-    required bool showIcon,
-  }) => FilledButton.icon(
-    onPressed: _busy ? null : onPressed,
-    style: _softBtnStyle(
-      scheme,
-      height: 52,
-      radius: 15,
-      fontSize: 15,
-      fontWeight: FontWeight.w700,
-      padding: EdgeInsets.symmetric(horizontal: showIcon ? 12 : 8),
-    ),
-    icon: showIcon
-        ? Icon(icon, size: 17, color: scheme.onSurfaceVariant)
-        : null,
-    label: Text(label, maxLines: 1, softWrap: false),
-  );
-
-  /// 主按钮:必填未齐时切换为柔和禁用色但仍可点(触发校验描红),忙时真禁用。
   Widget _primaryBtn(
     ColorScheme scheme, {
     required IconData icon,
@@ -2556,61 +2152,6 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
   }
 
   Widget _footer(ColorScheme scheme) {
-    final origin = _edit?.origin;
-    final ({IconData icon, String label, VoidCallback onPressed})? secondary;
-    final ({IconData icon, String label, VoidCallback onPressed}) primary;
-
-    if (!_isEdit) {
-      if (_def.hasPublic) {
-        secondary = (
-          icon: Icons.save_outlined,
-          label: context.l10n.saveLocal,
-          onPressed: _saveLocal,
-        );
-        primary = (
-          icon: Icons.public,
-          label: context.l10n.saveAndPublish,
-          onPressed: _publish,
-        );
-      } else {
-        secondary = null;
-        primary = (
-          icon: Icons.save_outlined,
-          label: context.l10n.save,
-          onPressed: _saveLocal,
-        );
-      }
-    } else if (origin == TagOrigin.created) {
-      secondary = (
-        icon: Icons.file_copy_outlined,
-        label: '存为本地副本',
-        onPressed: _saveAsCopy,
-      );
-      primary = (
-        icon: Icons.cloud_sync_outlined,
-        label: '保存并同步',
-        onPressed: _syncPublic,
-      );
-    } else if (_def.hasPublic && origin == TagOrigin.local) {
-      secondary = (
-        icon: Icons.save_outlined,
-        label: context.l10n.saveChanges,
-        onPressed: _saveLocal,
-      );
-      primary = (
-        icon: Icons.public,
-        label: context.l10n.saveAndPublish,
-        onPressed: _publish,
-      );
-    } else {
-      secondary = null;
-      primary = (
-        icon: Icons.save_outlined,
-        label: _locked ? context.l10n.saveTagChanges : context.l10n.saveChanges,
-        onPressed: _locked ? _saveTagsOnly : _saveLocal,
-      );
-    }
-
     return Docked(
       child: Material(
         color: context.raisedFill(scheme.surfaceContainer),
@@ -2618,52 +2159,19 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
           top: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-            child: LayoutBuilder(
-              builder: (context, c) {
-                final measureStyle = context.texts.labelLarge!.copyWith(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                );
-                if (secondary == null) {
-                  return SizedBox(
-                    width: double.infinity,
-                    child: _primaryBtn(
-                      scheme,
-                      icon: primary.icon,
-                      label: primary.label,
-                      onPressed: primary.onPressed,
-                      showIcon: true,
-                    ),
-                  );
-                }
-                final cellW = (c.maxWidth - 10) / 2;
-                final showIcons = [secondary.label, primary.label].every(
-                  (t) => measureText(context, t, measureStyle) + 54 <= cellW,
-                );
-                return Row(
-                  children: [
-                    Expanded(
-                      child: _secondaryBtn(
-                        scheme,
-                        icon: secondary.icon,
-                        label: secondary.label,
-                        onPressed: secondary.onPressed,
-                        showIcon: showIcons,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _primaryBtn(
-                        scheme,
-                        icon: primary.icon,
-                        label: primary.label,
-                        onPressed: primary.onPressed,
-                        showIcon: showIcons,
-                      ),
-                    ),
-                  ],
-                );
-              },
+            child: SizedBox(
+              width: double.infinity,
+              child: _primaryBtn(
+                scheme,
+                icon: Icons.save_outlined,
+                label: !_isEdit
+                    ? context.l10n.save
+                    : _locked
+                    ? context.l10n.saveTagChanges
+                    : context.l10n.saveChanges,
+                onPressed: _locked ? _saveTagsOnly : _saveLocal,
+                showIcon: true,
+              ),
             ),
           ),
         ),

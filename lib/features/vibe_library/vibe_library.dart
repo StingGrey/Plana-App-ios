@@ -381,12 +381,6 @@ class VibeEntry {
     this.createdAt = 0,
     this.lastUsedAt = 0,
     this.sizeBytes = 0,
-    this.originFilename,
-    this.cloudFilename,
-    this.cloudImageHash,
-    this.cloudMetaHash,
-    this.pushedImageHash,
-    this.pushedMetaFp,
   });
 
   /// NAI 官方 vibe id(SHA256 of base64 文本);纯编码文件为其自带 id。
@@ -412,24 +406,6 @@ class VibeEntry {
   final int lastUsedAt; // 0 = 未用过
   final int sizeBytes;
 
-  /// 公共库来源文件名(仅从公共库收藏的条目有);app 私有关联,只存 index.json,
-  /// 索引重建时会丢失(仅影响公共 tab 的「已收藏」标记,不影响功能)。
-  final String? originFilename;
-
-  // ---- 个人云端备份状态(只存 index.json;索引重建后归零 = 退化为整包重传)----
-
-  /// 本条在云端对应的文件名(推送成功后由后端给出),改元数据时定向 PUT 用。
-  final String? cloudFilename;
-
-  /// 上次同步时后端算出的双 hash:恢复时与云端列表比对,判断该不该覆盖本地。
-  final String? cloudImageHash;
-  final String? cloudMetaHash;
-
-  /// 上次**推送时**本地的图哈希与元数据指纹:与当前值比对判断本地改没改。
-  /// 两者都没变 → 整条跳过不发请求;只有元数据变 → 走 PUT 不重传图。
-  final String? pushedImageHash;
-  final String? pushedMetaFp;
-
   /// 元数据指纹:名称/标签/默认参数的规范化拼接(标签排序,顺序不算改动)。
   String get metaFp {
     final t = [...tags]..sort();
@@ -441,16 +417,6 @@ class VibeEntry {
     ].join('');
   }
 
-  /// 从未推送过,或推送后本地又改了图/元数据。
-  bool get needsPush =>
-      cloudFilename == null ||
-      pushedImageHash != imageHash ||
-      pushedMetaFp != metaFp;
-
-  /// 图没变、只有元数据变 → 可以只 PUT 元数据,省掉整张图的重传。
-  bool get canPushMetaOnly =>
-      cloudFilename != null && pushedImageHash == imageHash;
-
   VibeEntry copyWith({
     String? name,
     double? defaultStrength,
@@ -459,12 +425,6 @@ class VibeEntry {
     int? lastUsedAt,
     int? sizeBytes,
     List<String>? supportedModels,
-    String? originFilename,
-    String? cloudFilename,
-    String? cloudImageHash,
-    String? cloudMetaHash,
-    String? pushedImageHash,
-    String? pushedMetaFp,
   }) => VibeEntry(
     id: id,
     name: name ?? this.name,
@@ -478,12 +438,6 @@ class VibeEntry {
     createdAt: createdAt,
     lastUsedAt: lastUsedAt ?? this.lastUsedAt,
     sizeBytes: sizeBytes ?? this.sizeBytes,
-    originFilename: originFilename ?? this.originFilename,
-    cloudFilename: cloudFilename ?? this.cloudFilename,
-    cloudImageHash: cloudImageHash ?? this.cloudImageHash,
-    cloudMetaHash: cloudMetaHash ?? this.cloudMetaHash,
-    pushedImageHash: pushedImageHash ?? this.pushedImageHash,
-    pushedMetaFp: pushedMetaFp ?? this.pushedMetaFp,
   );
 
   Map<String, dynamic> toJson() => {
@@ -500,12 +454,6 @@ class VibeEntry {
     'createdAt': createdAt,
     'lastUsedAt': lastUsedAt,
     'sizeBytes': sizeBytes,
-    'originFilename': ?originFilename,
-    'cloudFilename': ?cloudFilename,
-    'cloudImageHash': ?cloudImageHash,
-    'cloudMetaHash': ?cloudMetaHash,
-    'pushedImageHash': ?pushedImageHash,
-    'pushedMetaFp': ?pushedMetaFp,
   };
 
   static VibeEntry? fromJson(Map<String, dynamic> j) {
@@ -535,12 +483,6 @@ class VibeEntry {
       createdAt: (j['createdAt'] as num?)?.toInt() ?? 0,
       lastUsedAt: (j['lastUsedAt'] as num?)?.toInt() ?? 0,
       sizeBytes: (j['sizeBytes'] as num?)?.toInt() ?? 0,
-      originFilename: j['originFilename'] as String?,
-      cloudFilename: j['cloudFilename'] as String?,
-      cloudImageHash: j['cloudImageHash'] as String?,
-      cloudMetaHash: j['cloudMetaHash'] as String?,
-      pushedImageHash: j['pushedImageHash'] as String?,
-      pushedMetaFp: j['pushedMetaFp'] as String?,
     );
   }
 }
@@ -638,14 +580,6 @@ class VibeLibrary extends AsyncNotifier<List<VibeEntry>> {
     return null;
   }
 
-  /// 按公共库来源文件名查已收藏条目(公共 tab 判断「已收藏/已加入」)。
-  VibeEntry? entryByOriginFilename(String filename) {
-    for (final e in _entries) {
-      if (e.originFilename == filename) return e;
-    }
-    return null;
-  }
-
   Future<void> _setEntries(List<VibeEntry> list) async {
     state = AsyncData(List.unmodifiable(list));
     await _writeIndex(list);
@@ -689,7 +623,6 @@ class VibeLibrary extends AsyncNotifier<List<VibeEntry>> {
   static VibeEntry _entryFromIngested(
     _IngestedVibe g, {
     String fallbackName = '',
-    String? originFilename,
     VibeEntry? existing,
   }) {
     final name = g.name.isNotEmpty
@@ -713,7 +646,6 @@ class VibeLibrary extends AsyncNotifier<List<VibeEntry>> {
               : DateTime.now().millisecondsSinceEpoch),
       lastUsedAt: existing?.lastUsedAt ?? 0,
       sizeBytes: g.sizeBytes,
-      originFilename: originFilename ?? existing?.originFilename,
     );
   }
 
@@ -858,19 +790,16 @@ class VibeLibrary extends AsyncNotifier<List<VibeEntry>> {
 
   /// 导入 .naiv4vibe / .naiv4vibebundle 文本;返回落库的条目。
   /// 文件原样落盘(未知字段保留),自带编码灌入缓存(导入即免编码)。
-  /// [originFilename]:公共库来源文件名(仅单条从公共库收藏时传)。
   /// 格式不对抛 [FormatException]。
   Future<List<VibeEntry>> importVibeText(
     String text, {
     String fallbackName = '',
-    String? originFilename,
     bool applyCap = true,
   }) async {
     final parsed = parseVibeFileText(text);
     return importVibeRaws(
       [for (final p in parsed) p.raw],
       fallbackName: fallbackName,
-      originFilename: parsed.length == 1 ? originFilename : null,
       applyCap: applyCap,
     );
   }
@@ -896,13 +825,11 @@ class VibeLibrary extends AsyncNotifier<List<VibeEntry>> {
   Future<List<VibeEntry>> importVibeRaws(
     List<Map<String, dynamic>> raws, {
     String fallbackName = '',
-    String? originFilename,
     void Function(int done, int total)? onProgress,
     bool applyCap = true,
   }) => _ingest(
     raws,
     fallbackName: fallbackName,
-    originFilename: originFilename,
     onProgress: onProgress,
     applyCap: applyCap,
   );
@@ -920,7 +847,6 @@ class VibeLibrary extends AsyncNotifier<List<VibeEntry>> {
   Future<List<VibeEntry>> _ingest(
     List<Object> srcs, {
     String fallbackName = '',
-    String? originFilename,
     void Function(int done, int total)? onProgress,
     bool applyCap = true,
     void Function()? beforeWrite,
@@ -960,7 +886,6 @@ class VibeLibrary extends AsyncNotifier<List<VibeEntry>> {
       final entry = _entryFromIngested(
         g,
         fallbackName: fallbackName,
-        originFilename: originFilename,
         existing: switch ((keptAt[g.id], freshAt[g.id])) {
           (final int idx, _) => kept[idx],
           (_, final int idx) => fresh[idx],
@@ -1026,7 +951,7 @@ class VibeLibrary extends AsyncNotifier<List<VibeEntry>> {
   Future<Map<String, dynamic>> _readRawMerged(VibeEntry e) async =>
       _readRawMergedIsolate(await rawSourceOf(e));
 
-  /// [rawForUpload] 那份内容的出处,交给后台 isolate 用 [readRawMergedSync] 读。
+  /// 备份与导出 那份内容的出处,交给后台 isolate 用 [readRawMergedSync] 读。
   Future<VibeRawSource> rawSourceOf(VibeEntry e) async {
     final encs =
         <({String modelKey, double ie, String? path, String? encoding})>[];
@@ -1047,11 +972,7 @@ class VibeLibrary extends AsyncNotifier<List<VibeEntry>> {
     return (file: fileOf(e).path, encodings: encs);
   }
 
-  /// 云端备份要推的完整 vibe JSON:文件本体 + 缓存里该图的全部编码。
-  /// 与导出同源,保证云端拿到的和用户手动导出的是同一份东西。
-  Future<Map<String, dynamic>> rawForUpload(VibeEntry e) => _readRawMerged(e);
-
-  /// [rawForUpload] 那份内容的版本键:文件、元数据或缓存里的编码有变就变。不读文件内容。
+  /// 备份与导出 那份内容的版本键:文件、元数据或缓存里的编码有变就变。不读文件内容。
   Future<String> backupKey(VibeEntry e) async {
     final st = await fileOf(e).stat();
     final enc = <String>[];
@@ -1075,29 +996,6 @@ class VibeLibrary extends AsyncNotifier<List<VibeEntry>> {
           ),
         )
         .toString();
-  }
-
-  /// 回写云端同步状态(推送成功 / 从云端恢复后调用)。
-  Future<void> markCloudState(
-    String id, {
-    String? cloudFilename,
-    String? cloudImageHash,
-    String? cloudMetaHash,
-    String? pushedImageHash,
-    String? pushedMetaFp,
-  }) async {
-    await future;
-    final e = _byId(id);
-    if (e == null) return;
-    await _upsert(
-      e.copyWith(
-        cloudFilename: cloudFilename,
-        cloudImageHash: cloudImageHash,
-        cloudMetaHash: cloudMetaHash,
-        pushedImageHash: pushedImageHash,
-        pushedMetaFp: pushedMetaFp,
-      ),
-    );
   }
 
   // ---- 编辑 ----

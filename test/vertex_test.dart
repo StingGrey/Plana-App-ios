@@ -126,7 +126,7 @@ String _saJson({String project = 'demo-proj', String? tokenUri}) => jsonEncode({
   'project_id': project,
   'private_key_id': 'kid1',
   'private_key': _pem('PRIVATE KEY', _pkcs8),
-  'client_email': 'bot@demo-proj.iam.gserviceaccount.com',
+  'client_email': 'test@demo-proj.iam.gserviceaccount.com',
   'token_uri': tokenUri ?? 'https://oauth2.googleapis.com/token',
 });
 
@@ -242,7 +242,7 @@ void main() {
     test('服务账号:认出邮箱、项目;不是 Google 的换令牌地址换回官方的', () {
       final c = VertexCredential.tryParse(_saJson())!;
       expect(c.kind, VertexCredentialKind.serviceAccount);
-      expect(c.clientEmail, 'bot@demo-proj.iam.gserviceaccount.com');
+      expect(c.clientEmail, 'test@demo-proj.iam.gserviceaccount.com');
       expect(c.projectId, 'demo-proj');
       expect(c.label, c.clientEmail);
       final evil = VertexCredential.tryParse(
@@ -718,10 +718,10 @@ void main() {
         auth: VertexAuth.serviceAccount,
         imageModels: ['gemini-3-pro-image'],
       );
-      final choice = imageModelChoices(null, [e]).single;
+      final choice = imageModelChoices([e]).single;
       expect(choice.sizes, kImageSizes);
       expect(choice.aspects, kImageAspects);
-      final client = imageGenClientFor(choice, backendBase: '', sessionId: '');
+      final client = imageGenClientFor(choice);
       expect(client, isA<GeminiImageClient>());
 
       final server = _TokenServer();
@@ -818,7 +818,7 @@ void main() {
     testWidgets('已导入的服务账号:显示邮箱和项目,改区域保存进存档', (tester) async {
       await open(tester, edit: _vertex(auth: VertexAuth.serviceAccount));
       expect(
-        find.text('bot@demo-proj.iam.gserviceaccount.com'),
+        find.text('test@demo-proj.iam.gserviceaccount.com'),
         findsOneWidget,
       );
       expect(find.text('项目 demo-proj'), findsOneWidget);

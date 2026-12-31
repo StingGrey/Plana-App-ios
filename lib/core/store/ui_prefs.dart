@@ -20,7 +20,6 @@ class UiPrefs {
   const UiPrefs({
     this.statsRange = 'week',
     this.toolsTab = 0,
-    this.genSettingsTab = 'nai',
     this.completionByHeat = true,
     this.galleryDaysFilter = 0,
     this.galleryDateFilter,
@@ -49,9 +48,6 @@ class UiPrefs {
 
   /// 工具页页签下标。
   final int toolsTab;
-
-  /// 生成设置页的通道页签(`GenProvider` 的名字)。
-  final String genSettingsTab;
 
   /// 补全面板排序:true=热度 / false=字母。
   final bool completionByHeat;
@@ -116,7 +112,6 @@ class UiPrefs {
   UiPrefs copyWith({
     String? statsRange,
     int? toolsTab,
-    String? genSettingsTab,
     bool? completionByHeat,
     int? galleryDaysFilter,
     GalleryDateFilter? galleryDateFilter,
@@ -139,7 +134,6 @@ class UiPrefs {
   }) => UiPrefs(
     statsRange: statsRange ?? this.statsRange,
     toolsTab: toolsTab ?? this.toolsTab,
-    genSettingsTab: genSettingsTab ?? this.genSettingsTab,
     completionByHeat: completionByHeat ?? this.completionByHeat,
     galleryDaysFilter: galleryDaysFilter ?? this.galleryDaysFilter,
     galleryDateFilter:
@@ -169,7 +163,6 @@ class UiPrefs {
   Map<String, dynamic> toJson() => {
     'statsRange': statsRange,
     'toolsTab': toolsTab,
-    'genSettingsTab': genSettingsTab,
     'completionByHeat': completionByHeat,
     'galleryDaysFilter': galleryDaysFilter,
     'galleryDateFilter': dateFilter.toJson(),
@@ -203,9 +196,6 @@ class UiPrefs {
     toolsTab: j['toolsTab'] is num
         ? (j['toolsTab'] as num).toInt().clamp(0, 9)
         : 0,
-    genSettingsTab: j['genSettingsTab'] is String
-        ? j['genSettingsTab'] as String
-        : 'nai',
     completionByHeat: j['completionByHeat'] is bool
         ? j['completionByHeat'] as bool
         : true,

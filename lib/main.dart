@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import 'core/app_info.dart';
-import 'core/auth/auth_mode.dart';
+
 import 'core/auth/credential_store.dart';
 import 'core/auth/secure_storage.dart';
 import 'core/live_progress/live_progress.dart';
@@ -62,7 +62,7 @@ Future<void> _boot() async {
   await migrateAppleKeychainAccessibility();
   final stores = await AppStores.open();
   // 凭据出口:平时走 Keystore 加密存储,这台机留不住时改存文件。要排在 AppStores
-  // 之后 —— 判定用得上它刚从加密存储迁出来的接入方式。
+  // 之后 —— 兼容旧版设置迁移。
   final creds = await CredentialStore.open(stores.prefs);
   await tagDbReady;
   final themeInit = loadThemeSettings(stores.prefs);
@@ -260,7 +260,7 @@ class _PlanaAppState extends ConsumerState<PlanaApp> {
           ),
         );
       },
-      home: const _AuthGate(),
+      home: const _WelcomeGate(),
     );
   }
 }
@@ -318,19 +318,17 @@ class _DropImportOverlay extends StatelessWidget {
   }
 }
 
-/// 启动 gate:欢迎流程没走完(没过通知那步)或没选接入方式 → 欢迎页;
-/// 否则主界面。首帧 loading 时垫占位,避免闪主界面。
-class _AuthGate extends ConsumerWidget {
-  const _AuthGate();
+/// 等设置读完再决定是否展示首次引导。
+class _WelcomeGate extends ConsumerWidget {
+  const _WelcomeGate();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final mode = ref.watch(authModeProvider);
     final gs = ref.watch(genSettingsProvider);
-    if (mode.isLoading || gs.isLoading) return const _SplashHold();
+    if (gs.isLoading) return const _SplashHold();
     // 读失败一律按首启处理:宁可多走一次欢迎,也不让人卡在空界面
     final primed = gs.value?.notifyPrimed ?? false;
-    if (!primed || mode.value == null) return const WelcomePage();
+    if (!primed) return const WelcomePage();
     return const _CredentialLostHint(child: AppShell());
   }
 }

@@ -92,7 +92,7 @@ class TagCategoryDef {
     required this.maxSelectable,
     required this.previewAspect,
     this.hasPreview = true,
-    this.hasPublic = false,
+    this.supportsFilters = false,
     this.alphabetRail = false,
     this.iconName,
     this.layout,
@@ -130,8 +130,8 @@ class TagCategoryDef {
   /// 这里的 6 只是 const 表放不下模型参数的兜底。
   final int maxSelectable;
 
-  /// 是否有服务端公共库(仅角色/画风)。
-  final bool hasPublic;
+  /// 角色和画风支持按作者、适用模型等条件筛选。
+  final bool supportsFilters;
 
   /// 预览图宽高比:角色竖图 832/1216、画风横图 1216/832、场景其他方图。
   /// 卡片按此比例排版,BoxFit.cover 下预览图恰好完整铺满不裁切。
@@ -158,7 +158,7 @@ class TagCategoryDef {
         maxSelectable: maxSelectable,
         previewAspect: previewAspect,
         hasPreview: hasPreview,
-        hasPublic: hasPublic,
+        supportsFilters: supportsFilters,
         alphabetRail: alphabetRail,
         iconName: iconName,
         layout: layout,
@@ -201,7 +201,7 @@ const kTagCategoryDefs = <TagCategoryDef>[
     searchHint: '搜索角色 / 别名…',
     maxSelectable: 6,
     previewAspect: 832 / 1216,
-    hasPublic: true,
+    supportsFilters: true,
   ),
   TagCategoryDef(
     TagCategory.artist,
@@ -211,7 +211,7 @@ const kTagCategoryDefs = <TagCategoryDef>[
     searchHint: '搜索名称 / 提示词 / 标签…',
     maxSelectable: 99,
     previewAspect: 1216 / 832,
-    hasPublic: true,
+    supportsFilters: true,
     alphabetRail: true,
   ),
   TagCategoryDef(
@@ -323,8 +323,8 @@ TagCategory? tagCategoryByWebId(String webId) {
 }
 
 /// 条目来源(决定卡片角标与可编辑范围,对齐 web origin 三态):
-/// local=本机创建;favorited=从公共库收藏的副本;created=自己发布的
-/// 公共条目的本地副本(app 暂不做发布,解析备份时保留该态)。
+/// local=本机创建;favorited=历史收藏副本;created=旧版发布的
+/// 本地副本(解析备份时保留该态)。
 enum TagOrigin { local, favorited, created }
 
 /// 统一条目模型(web TagFile / ArtistData / OCData / CustomTagData 的归一)。
@@ -348,7 +348,6 @@ class TagEntry {
     this.createdBy,
     this.recipe,
     this.extra = const {},
-    this.mosaic = false,
   });
 
   /// 封面(首张预览)。
@@ -363,15 +362,15 @@ class TagEntry {
   /// 别名(仅角色用于搜索)。
   final List<String> aliases;
 
-  /// 用户私有二级标签(筛选用,纯本地,不上公共库)。
+  /// 用户私有二级标签(本地筛选用)。
   final List<String> tags;
 
   /// 适用模型 id 列表(仅画风;见 artist_models.dart)。空 = 通用,老数据即此档。
-  /// **不参与出图**,只用于筛选与角标。id 与 web 互通,会随公共库和云备份走。
+  /// **不参与出图**,只用于筛选与角标。id 与 web 互通,随备份保存。
   final List<String> models;
   final TagOrigin origin;
 
-  /// 对应公共库条目 id(favorited/created 时有,收藏去重依据)。
+  /// 历史收藏和发布副本的原始 ID，用于识别旧备份条目。
   final String? publicId;
 
   /// 预览图列表(http URL 或本机文件路径;画师串最多 4 张,首张为封面;
@@ -384,10 +383,7 @@ class TagEntry {
   final StyleRecipe? recipe;
   final Map<String, dynamic> extra;
 
-  /// 公共库预览要先打码(服务端给);只在公共库列表里有,不落盘、不进备份。
-  final bool mosaic;
-
-  /// [publicId] 传 [clearPublicId] 哨兵可清空(取消发布/脱钩副本用)。
+  /// [publicId] 传 [clearPublicId] 哨兵可清空(另存副本用)。
   static const clearPublicId = Object();
 
   /// [recipe] 传 [clearRecipe] 哨兵可清空。
@@ -405,7 +401,6 @@ class TagEntry {
     List<String>? previews,
     String? createdBy,
     Object? recipe,
-    bool? mosaic,
   }) => TagEntry(
     id: id,
     category: category,
@@ -426,7 +421,6 @@ class TagEntry {
         ? null
         : (recipe as StyleRecipe? ?? this.recipe),
     extra: extra,
-    mosaic: mosaic ?? this.mosaic,
   );
 
   Map<String, dynamic> toJson() => {
@@ -490,7 +484,7 @@ class TagEntry {
 /// NAI 另有 CFG Rescale 与 Variety+)。
 ///
 /// 画风本身仍是那串提示词;这份只是附带的出图条件 —— 导入时模型对得上才提示,
-/// 用户点了才写进当前画布,不切模型。随条目进云备份,发布时也带进公共库。
+/// 用户点了才写进当前画布,不切模型。随条目进云备份。
 class StyleRecipe {
   const StyleRecipe({
     required this.model,
@@ -509,7 +503,7 @@ class StyleRecipe {
   final double cfg;
   final String sampler;
 
-  /// NAI 是噪声调度,Anima / Krea 是调度器。
+  /// 噪声调度。
   final String scheduler;
 
   /// 仅 NAI 有。

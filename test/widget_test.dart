@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:plana_app/core/auth/auth_mode.dart';
 import 'package:plana_app/core/net/anlas_provider.dart';
 import 'package:plana_app/core/net/nai_client.dart';
 import 'package:plana_app/core/store/app_stores.dart';
@@ -13,10 +12,6 @@ import 'package:plana_app/features/generate/widgets/prompt_card.dart';
 import 'package:plana_app/main.dart';
 
 /// 测试环境无 Keystore,固定「已选直连」跳过引导页,直接冒烟创作页。
-class _TokenMode extends AuthModeNotifier {
-  @override
-  Future<AuthMode?> build() async => AuthMode.token;
-}
 
 /// 同理跳过首启的通知说明页(notifyPrimed 已过)。
 class _PrimedSettings extends GenSettingsNotifier {
@@ -39,7 +34,6 @@ Future<void> _pumpApp(WidgetTester tester, Locale locale) async {
     ProviderScope(
       overrides: [
         appStoresProvider.overrideWithValue(AppStores.ephemeral()),
-        authModeProvider.overrideWith(_TokenMode.new),
         genSettingsProvider.overrideWith(_PrimedSettings.new),
         anlasProvider.overrideWith(_NoAnlas.new),
       ],

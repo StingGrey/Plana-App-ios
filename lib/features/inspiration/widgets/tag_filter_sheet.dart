@@ -13,7 +13,7 @@ import '../../../l10n/l10n.dart';
 /// 屏幕外,键盘一起来更看不见。角色没有适用模型这一维,切换那一行整行不出。
 
 /// 一个候选作者。[id] 是条目上的归属键(QQ 号;存量数据可能是个名字串),
-/// [nickname] 由公共库作者目录给,[count] 是当前范围内属于他的条目数。
+/// [nickname] 为可选的作者昵称,[count] 是当前范围内属于他的条目数。
 class TagAuthor {
   const TagAuthor({required this.id, this.nickname, this.count = 0});
 
