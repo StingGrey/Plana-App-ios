@@ -236,7 +236,7 @@ String dropSectionWords(
 
 /// AI 助手的提议写进创作页的方式。
 enum SectionImport {
-  /// 只换主体,分区留着;分区里已有的词不再写进主体。
+  /// 整份写进主体,其他分区原地停用。
   main,
 
   /// 接在最后新建一格,原有的不动;已有的词不再写进这一格。
@@ -247,26 +247,27 @@ enum SectionImport {
 }
 
 /// 一组正负向按 [mode] 写进 [s]。导入和「直接生成」共用,两条路出同一张图。
+/// null 表示这一侧锁定,保留原来参与出图的词。
 /// [sectionName] 是「新建分区」那一格的名字。
 GenerateState importPromptsInto(
   GenerateState s,
-  String positive,
-  String negative,
+  String? positive,
+  String? negative,
   SectionImport mode, {
   required String Function() newId,
   String sectionName = 'AI',
 }) {
-  final mainMode = mode == SectionImport.main && s.sections.isNotEmpty;
+  if (positive == null && negative == null) return s;
   if (mode == SectionImport.newSection) {
     final pos = dropSectionWords(
-      positive,
+      positive ?? '',
       s.sections,
       s.prompt,
       positive: true,
       withMain: true,
     );
     final neg = dropSectionWords(
-      negative,
+      negative ?? '',
       s.sections,
       s.negativePrompt,
       positive: false,
@@ -288,27 +289,37 @@ GenerateState importPromptsInto(
       ]),
     );
   }
-  final pos = mainMode
-      ? dropSectionWords(positive, s.sections, s.prompt, positive: true)
-      : positive;
-  final neg = mainMode
-      ? dropSectionWords(
-          negative,
-          s.sections,
-          s.negativePrompt,
-          positive: false,
-        )
-      : negative;
+  if (mode == SectionImport.clear) {
+    positive ??= joinSections(s.sections, s.prompt, positive: true);
+    negative ??= joinSections(s.sections, s.negativePrompt, positive: false);
+  }
+
+  // 替换主体时其他分区会停用。先把锁定侧正在生效的词连同草稿并入主体,
+  // 已停用的分区原地保留。AI 写入的一侧直接用整串,不能扣掉旧分区里的词。
+  var posRaw = positive == s.prompt ? s.promptRaw : '';
+  var negRaw = negative == s.negativePrompt ? s.negativePromptRaw : '';
+  if (positive == null || negative == null) {
+    final rows = s.sections.where((x) => x.isMain || x.enabled).toList();
+    final keep = flattenSectionsIn(s.copyWith(sections: rows));
+    if (positive == null) {
+      positive = keep.prompt;
+      posRaw = keep.promptRaw;
+    }
+    if (negative == null) {
+      negative = keep.negativePrompt;
+      negRaw = keep.negativePromptRaw;
+    }
+  }
   return s.copyWith(
-    prompt: pos,
-    promptRaw: pos == s.prompt ? s.promptRaw : '',
-    negativePrompt: neg,
-    negativePromptRaw: neg == s.negativePrompt ? s.negativePromptRaw : '',
-    sections: !mainMode
+    prompt: positive,
+    promptRaw: posRaw,
+    negativePrompt: negative,
+    negativePromptRaw: negRaw,
+    sections: mode == SectionImport.clear
         ? const []
         : normalizeSections([
-            for (final x in withMainRow(s.sections, pos))
-              x.isMain && pos.trim().isNotEmpty ? x.copyWith(enabled: true) : x,
+            for (final x in withMainRow(s.sections, positive))
+              x.copyWith(enabled: x.isMain),
           ]),
   );
 }
