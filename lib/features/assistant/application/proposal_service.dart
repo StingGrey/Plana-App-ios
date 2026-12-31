@@ -65,44 +65,21 @@ GenerateState proposalSendState(
 }
 
 /// 正负向按编辑范围写进 [s]:锁着的那一侧照创作页原样,两侧都锁就不动。
-///
-/// 锁着的一侧要喂给 [importPromptsInto] 一个「写进去等于没动」的值,按写法不同:
-/// 整列清掉时是现在拼好的整串(分区里的词并进主体,不丢),只换主体时是主体本身,
-/// 新建分区时是空串(新那格这一侧空着)。
 GenerateState scopedImport(
   GenerateState s,
   DrawProposal r,
   SectionImport mode, {
   required String Function() newId,
 }) {
-  final p = scopedPrompts(s, r, mode);
-  if (p == null) return s;
+  final p = scopedPrompts(r);
   return importPromptsInto(s, p.positive, p.negative, mode, newId: newId);
 }
 
-/// 见 [scopedImport];两侧都锁返回 null。
-({String positive, String negative})? scopedPrompts(
-  GenerateState s,
-  DrawProposal r,
-  SectionImport mode,
-) {
-  final pos = !r.isLocked(AgentField.positive);
-  final neg = !r.isLocked(AgentField.negative);
-  if (!pos && !neg) return null;
-  String keep({required bool positive}) => switch (mode) {
-    SectionImport.clear => joinSections(
-      s.sections,
-      positive ? s.prompt : s.negativePrompt,
-      positive: positive,
-    ),
-    SectionImport.main => positive ? s.prompt : s.negativePrompt,
-    SectionImport.newSection => '',
-  };
-  return (
-    positive: pos ? r.positive : keep(positive: true),
-    negative: neg ? r.negative : keep(positive: false),
-  );
-}
+/// null 表示锁定,与 AI 写入空串区分开。
+({String? positive, String? negative}) scopedPrompts(DrawProposal r) => (
+  positive: r.isLocked(AgentField.positive) ? null : r.positive,
+  negative: r.isLocked(AgentField.negative) ? null : r.negative,
+);
 
 bool _isLeftBoundary(String text, int start) {
   var i = start - 1;
@@ -320,9 +297,8 @@ class ProposalService {
     if (target == w.activeId) {
       final before = snapshot();
       final gen = ref.read(generateProvider.notifier);
-      if (scopedPrompts(ref.read(generateProvider), r, mode) case final p?) {
-        gen.importPrompts(p.positive, p.negative, mode);
-      }
+      final prompts = scopedPrompts(r);
+      gen.importPrompts(prompts.positive, prompts.negative, mode);
       if (!r.isLocked(AgentField.characters)) {
         final placed = gen.applyAgentCharacters(agentChars);
         // 坐标开关跟着 AI 这份走:摆了位就开,没摆就关

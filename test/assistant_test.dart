@@ -20,6 +20,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:plana_app/features/assistant/domain/agent_result.dart';
+import 'package:plana_app/features/assistant/domain/agent_scope.dart';
 import 'package:plana_app/features/assistant/assistant_mode.dart';
 import 'package:plana_app/features/assistant/domain/conversation.dart';
 import 'package:plana_app/features/assistant/assistant_settings.dart';
@@ -607,16 +608,17 @@ void main() {
       expect(canvasHasContent(s), isTrue);
     });
 
-    test('替换主体:分区留着,分区已有的词不再进主体', () {
+    test('替换主体:停用其他分区,AI 带回的画师权重和负向完整保留', () {
       final s = into(SectionImport.main);
-      expect(s.prompt, '1girl, smile, cat ears');
-      expect(s.negativePrompt, 'lowres, bad hands');
+      expect(s.prompt, ai);
+      expect(s.negativePrompt, 'lowres, blurry, bad hands');
       expect(s.sections.map((x) => x.id), ['main', 's1', 's2']);
-      expect(
-        composeSections(s).prompt,
-        '1girl, smile, cat ears, artist:foo, 1.2::artist:bar::, masterpiece',
-        reason: '带权重的画师词不能叠成两份',
-      );
+      expect(s.sections.map((x) => x.enabled), [true, false, false]);
+      expect(s.sections[1].positive, canvas.sections[1].positive);
+      expect(s.sections[1].negative, 'blurry');
+      expect(s.sections[1].artist, isTrue);
+      expect(composeSections(s).prompt, ai);
+      expect(composeSections(s).negativePrompt, s.negativePrompt);
     });
 
     test('替换主体:主体停用着就打开,AI 的词不会被丢掉', () {
@@ -631,14 +633,52 @@ void main() {
       expect(composeSections(s).prompt, startsWith('1girl, smile, cat ears'));
     });
 
+    test('替换主体:锁定侧保留原来生效的整串,两侧都锁时不改分区', () {
+      GenerateState apply(Set<AgentField> locked) => scopedImport(
+        canvas,
+        DrawProposal(positive: 'rain', negative: 'fog', locked: locked),
+        SectionImport.main,
+        newId: () => fail('替换主体不新建分区'),
+      );
+
+      final positiveLocked = apply({AgentField.positive});
+      expect(canvasPositive(positiveLocked), canvasPositive(canvas));
+      expect(canvasNegative(positiveLocked), 'fog');
+      final negativeLocked = apply({AgentField.negative});
+      expect(canvasPositive(negativeLocked), 'rain');
+      expect(canvasNegative(negativeLocked), canvasNegative(canvas));
+      expect(apply({AgentField.positive, AgentField.negative}), same(canvas));
+    });
+
+    test('只改负向:停用的主体词仍留在草稿里,不会误发', () {
+      final s = scopedImport(
+        canvas.copyWith(
+          prompt: 'cat',
+          promptRaw: 'cat, ~dog~',
+          sections: const [
+            PromptSection.main(enabled: false),
+            PromptSection(id: 's1', name: '场景', positive: 'sunset'),
+          ],
+        ),
+        const DrawProposal(negative: 'fog', locked: {AgentField.positive}),
+        SectionImport.main,
+        newId: () => fail('替换主体不新建分区'),
+      );
+      expect(canvasPositive(s), 'sunset');
+      expect(s.promptRaw, '~cat~, ~dog~, sunset');
+      expect(canvasNegative(s), 'fog');
+    });
+
     test('新建分区:原有的不动,新的一格只放没有的词', () {
       final s = into(SectionImport.newSection);
       expect(s.prompt, '1girl, smile');
-      expect(s.sections.length, 4);
+      expect(s.sections.map((x) => x.enabled), [true, true, false, true]);
       final added = s.sections.last;
       expect(added.name, 'AI');
       expect(added.positive, 'cat ears');
       expect(added.negative, 'bad hands');
+      expect(canvasPositive(s), '${canvasPositive(canvas)}, cat ears');
+      expect(canvasNegative(s), '${canvasNegative(canvas)}, bad hands');
     });
 
     test('新建分区:没分区时连主体一起建出来', () {
@@ -676,7 +716,7 @@ void main() {
     });
 
     test('直接生成和导入后再生成是同一串', () {
-      const r = DrawProposal(positive: ai, negative: 'lowres, bad hands');
+      const r = DrawProposal(positive: 'sunset', negative: 'bad hands');
       for (final mode in SectionImport.values) {
         var i = 0;
         final direct = proposalSendState(
@@ -693,11 +733,18 @@ void main() {
           mode,
           newId: () => 'n${j++}',
         );
+        final sent = composeSections(direct);
+        final afterImport = composeSections(imported);
+        expect(sent.prompt, afterImport.prompt, reason: mode.name);
         expect(
-          composeSections(direct).prompt,
-          composeSections(imported).prompt,
+          sent.negativePrompt,
+          afterImport.negativePrompt,
           reason: mode.name,
         );
+        if (mode == SectionImport.main) {
+          expect(sent.prompt, r.positive);
+          expect(sent.negativePrompt, r.negative);
+        }
       }
     });
 

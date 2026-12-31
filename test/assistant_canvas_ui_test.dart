@@ -43,6 +43,8 @@ import 'package:plana_app/features/generate/canvas_state.dart';
 import 'package:plana_app/features/generate/generate_state.dart';
 import 'package:plana_app/features/generate/models.dart';
 import 'package:plana_app/features/generate/prompt_sections.dart';
+import 'package:plana_app/features/generate/state_codec.dart'
+    show encodeSections;
 import 'package:plana_app/features/inspiration/tag_library.dart';
 import 'package:plana_app/features/inspiration/tag_models.dart';
 import 'package:plana_app/l10n/app_localizations.dart';
@@ -761,6 +763,56 @@ void main() {
   });
 
   group('2. 多画布导入、分区导入、撤销保留 raw 与角色截断', () {
+    test('自动替换主体时停用其他分区，撤销恢复原开关和草稿', () async {
+      const result = AgentResult(positive: 'sunset, lake', negative: 'blurry');
+      final c = await _makeContainer(
+        settings: const AssistantSettings(autoImport: true),
+        onRun: (req, abort) => Stream.value(const AgentDone(result)),
+      );
+      final gen = c.read(generateProvider.notifier);
+      final ctl = c.read(assistantProvider.notifier);
+      const scene = PromptSection(
+        id: 's1',
+        name: '场景',
+        positive: 'sunset, city',
+        positiveRaw: 'sunset, city, ~rain~',
+        negative: 'blurry, fog',
+        negativeRaw: 'blurry, fog, ~snow~',
+      );
+      const style = PromptSection(
+        id: 's2',
+        name: '画风',
+        positive: 'sketch',
+        enabled: false,
+      );
+      const rows = [PromptSection.main(enabled: false), scene, style];
+      gen.setPrompts(positive: 'cat', positiveRaw: 'cat, ~dog~');
+      gen.replaceSections(rows);
+
+      await ctl.send('画日落时的湖面');
+      await _pumpMicrotasks();
+      final message = c.read(assistantProvider).msgs.last;
+      expect(message.change, isNotNull);
+      final imported = c.read(generateProvider);
+      expect(
+        encodeSections(imported.sections),
+        encodeSections([
+          const PromptSection.main(),
+          scene.copyWith(enabled: false),
+          style,
+        ]),
+      );
+      final sent = composeSections(imported);
+      expect(sent.prompt, result.positive);
+      expect(sent.negativePrompt, result.negative);
+
+      expect(ctl.undo(message.id), isTrue);
+      final restored = c.read(generateProvider);
+      expect(restored.prompt, 'cat');
+      expect(restored.promptRaw, 'cat, ~dog~');
+      expect(encodeSections(restored.sections), encodeSections(rows));
+    });
+
     test('画布 A 提问、等待期间切去画布 B：回复到达不自动导入，A、B 都不动；手动导入落到 B', () async {
       final sc = StreamController<AgentEvent>();
       addTearDown(sc.close);

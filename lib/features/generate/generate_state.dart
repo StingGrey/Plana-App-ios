@@ -779,7 +779,7 @@ class GenerateNotifier extends Notifier<GenerateState> {
   }
 
   /// AI 助手的提议写进来(见 [importPromptsInto]);分区关闭时直接替换主提示词。
-  void importPrompts(String positive, String negative, SectionImport mode) =>
+  void importPrompts(String? positive, String? negative, SectionImport mode) =>
       state = importPromptsInto(
         state,
         positive,
