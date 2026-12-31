@@ -17,6 +17,7 @@ import 'package:plana_app/core/store/cache_sweep.dart';
 import 'package:plana_app/core/store/storage_settings.dart';
 import 'package:plana_app/features/assistant/application/session_repository.dart';
 import 'package:plana_app/features/assistant/domain/conversation.dart';
+import 'package:plana_app/features/gallery/gallery_groups.dart';
 import 'package:plana_app/features/gallery/models.dart';
 import 'package:plana_app/features/gallery/phone_gallery_save.dart';
 import 'package:plana_app/features/gallery/save_pipeline.dart';
@@ -439,6 +440,103 @@ void main() {
   });
 
   group('备份恢复水合、并发快照保护与上限裁剪暂缓', () {
+    test('旧角色和画风缓存按原 ID 归类，保留本机修改，删除后不再迁入', () async {
+      final file = File('${root.path}/tag_library.json');
+      final cache = File('${root.path}/my_public_tags.json');
+      final local = const TagEntry(
+        id: 'pub_a',
+        category: TagCategory.artist,
+        name: '已编辑',
+        positive: 'artist:local',
+        tags: ['常用'],
+      ).toJson();
+      await file.writeAsString(
+        jsonEncode({
+          'version': 1,
+          'entries': [local],
+          'pools': {
+            'artist-style': ['常用'],
+          },
+        }),
+      );
+      const oc = {
+        'id': 'pub_x',
+        'name': '小夜',
+        'positive': 'blue hair',
+        'createdBy': 'me',
+      };
+      await cache.writeAsString(
+        jsonEncode({
+          'character': [
+            null,
+            {'id': 1},
+            oc,
+            oc,
+          ],
+          'artist': [
+            {'id': 'pub_a', 'name': '旧名称', 'positive': 'artist:old'},
+            {'id': 'pub_b', 'name': '水彩', 'positive': 'artist:wlop'},
+          ],
+        }),
+      );
+
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      final first = await c.read(tagLibraryProvider.future);
+      expect(first.entries.map((e) => e.id), ['pub_a', 'pub_x', 'pub_b']);
+      expect(first.entries.first.toJson(), local);
+      expect(first.of(TagCategory.character).single.createdBy, 'me');
+      expect(cache.existsSync(), isFalse);
+
+      c.invalidate(tagLibraryProvider);
+      final saved = await c.read(tagLibraryProvider.future);
+      expect(saved.poolOf(TagCategory.artist), ['常用']);
+      final chars = OcMatcher(
+        saved.of(TagCategory.character),
+        postCount: (_) => 0,
+      );
+      final styles = StyleMatcher(
+        saved.of(TagCategory.artist),
+        postCount: (_) => 0,
+      );
+      expect(chars.match({}, ids: {'pub_x'}).single.label, '小夜');
+      expect(styles.match({'wlop'}).single.label, '水彩');
+      await c.read(tagLibraryProvider.notifier).remove('pub_x');
+      c.invalidate(tagLibraryProvider);
+      expect(
+        (await c.read(tagLibraryProvider.future)).of(TagCategory.character),
+        isEmpty,
+      );
+    });
+
+    test('没有本机库时也能迁入，写入失败保留旧缓存供重试', () async {
+      final cache = File('${root.path}/my_public_tags.json');
+      await cache.writeAsString(
+        jsonEncode({
+          'artist': [
+            {'id': 'pub_a', 'name': '水彩', 'positive': 'artist:wlop'},
+          ],
+        }),
+      );
+      final blocker = Directory('${root.path}/tag_library.json')..createSync();
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      expect(
+        (await c.read(tagLibraryProvider.future)).entries.single.id,
+        'pub_a',
+      );
+      expect(cache.existsSync(), isTrue);
+      await blocker.delete();
+      c.invalidate(tagLibraryProvider);
+      await c.read(tagLibraryProvider.future);
+      expect(cache.existsSync(), isFalse);
+      c.invalidate(tagLibraryProvider);
+      expect(
+        (await c.read(tagLibraryProvider.future)).entries.single.id,
+        'pub_a',
+      );
+    });
+
     test('TagLibrary.mergeBackup 等待水合并在长耗时期间保留并发编辑', () async {
       File('${root.path}/tag_library.json').writeAsStringSync(
         jsonEncode({

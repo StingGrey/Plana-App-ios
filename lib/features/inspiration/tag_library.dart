@@ -160,8 +160,9 @@ class TagLibrary extends AsyncNotifier<TagLibraryState> {
               _sweepOrphanPreviews,
             ),
           );
-          return s;
+          return await _migrateCachedTags(s, j);
         }
+        return const TagLibraryState();
       }
     } catch (_) {
       // 损坏 → 空库(条目无二进制本体,无从重建)。坏文件留一份,别让下一次
@@ -171,8 +172,73 @@ class TagLibrary extends AsyncNotifier<TagLibraryState> {
           '${_file.path}.bad-${DateTime.now().millisecondsSinceEpoch}',
         );
       } catch (_) {}
+      return const TagLibraryState();
     }
-    return const TagLibraryState();
+    return _migrateCachedTags(const TagLibraryState(), const {'version': 1});
+  }
+
+  /// 旧版单独缓存了本人发布的角色和画风。保留图库索引记录的条目 ID，
+  /// 本机已有的同 ID 条目优先。仅追加新行，原文件中的其他字段原样保留。
+  Future<TagLibraryState> _migrateCachedTags(
+    TagLibraryState local,
+    Map<String, dynamic> data,
+  ) async {
+    final cache = File('${_file.parent.path}/my_public_tags.json');
+    final rows = data['entries'] ?? const [];
+    if (rows is! List) return local;
+    final added = <TagEntry>[];
+    try {
+      if (!await cache.exists()) return local;
+      final cached = jsonDecode(await cache.readAsString());
+      if (cached is! Map) return local;
+      final ids = {for (final e in local.entries) e.id};
+      for (final category in [TagCategory.character, TagCategory.artist]) {
+        // 旧缓存用枚举名 artist，本机库序列化时用 artist-style。
+        final entries = cached[category.name];
+        if (entries is! List) continue;
+        for (final row in entries) {
+          if (row
+              case {
+                'id': final String id,
+                'name': final String name,
+                'positive': final String positive,
+              }
+              when id.trim().isNotEmpty &&
+                  name.trim().isNotEmpty &&
+                  positive.trim().isNotEmpty &&
+                  ids.add(id)) {
+            added.add(
+              TagEntry(
+                id: id,
+                category: category,
+                name: name,
+                positive: positive,
+                createdBy: row['createdBy'] is String ? row['createdBy'] : null,
+                origin: TagOrigin.created,
+              ),
+            );
+          }
+        }
+      }
+      if (added.isNotEmpty) {
+        await writeStringAtomic(
+          _file,
+          jsonEncode({
+            ...data,
+            'entries': [...rows, for (final e in added) e.toJson()],
+          }),
+        );
+      }
+      // 写入成功后才归档，避免用户删除条目后重启又被导入。
+      await cache.rename('${cache.path}.migrated');
+    } on FileSystemException {
+      // 写入失败仍可在本次使用，保留旧缓存供下次重试。
+    } on FormatException {
+      return local;
+    }
+    return added.isEmpty
+        ? local
+        : local.copyWith(entries: [...local.entries, ...added]);
   }
 
   static List<String> _strs(Object? v) => [

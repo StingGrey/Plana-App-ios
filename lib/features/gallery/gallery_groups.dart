@@ -158,8 +158,7 @@ List<GalleryGroup> groupByTags(
   return out;
 }
 
-/// 一个分类下可用于归类的条目 = 本地库(自建 + 收藏)∪ **自己发布**的公共条目。
-/// 用本机灵感库中的条目匹配图库作品。
+/// 本机灵感库加载时已合并旧版离线缓存，图库按原条目 ID 匹配。
 List<TagEntry> _entriesOf(Ref ref, TagCategory cat) =>
     ref.watch(tagLibraryProvider).value?.of(cat) ?? const [];
 
