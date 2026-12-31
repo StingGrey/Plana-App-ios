@@ -7,11 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/ui/app_modals.dart';
-import '../../core/auth/auth_mode.dart';
-import '../../core/auth/bot_session_store.dart';
-import '../../core/net/backend_client.dart';
-import '../../core/net/remote_image.dart';
 import '../../core/store/gen_settings.dart' show promptSectionsEnabledProvider;
 import '../../core/theme/app_skin.dart';
 import '../../core/theme/app_theme.dart';
@@ -31,7 +26,6 @@ import '../generate/prompt_presets.dart';
 import '../generate/prompt_sections.dart' show joinSections;
 import '../generate/section_layout.dart';
 import '../generate/widgets/common.dart';
-import '../lora/lora_install_queue.dart';
 import '../shell/shell_state.dart';
 import '../vibe_library/naiv4vibe_codec.dart' show kModelToEncodingKey;
 import '../vibe_library/vibe_library.dart';
@@ -113,7 +107,7 @@ Future<void> openImportPanel(BuildContext context) async {
 }
 
 /// 导入图片面板(全屏)。3a 导入主页:解析元数据、逐项勾选导入到生成页,
-/// 或把整张图「用作」图生图 / 风格 / 角色参考 / 反推。无元数据时退化为纯「用作」。
+/// 或把整张图「用作」图生图 / 风格 / 角色参考。无元数据时退化为纯「用作」。
 class ImportImagePanel extends ConsumerStatefulWidget {
   const ImportImagePanel({
     super.key,
@@ -140,10 +134,6 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
   /// 上一次导入用过的偏好([_parse] 里取到,[_initSelections] 据此还原)。
   /// 取不到就是默认值 —— 与加这个功能之前的行为逐项一致。
   ImportPrefs _prefs = const ImportPrefs();
-
-  /// 导入目标的模型类别(= 当前出图模型的类别,面板内可切换)。
-  /// null 表示还没读到(build 时按当前模型补上)。
-  ModelCategory? _target;
 
   // 提示词
   bool _useNegative = false;
@@ -188,10 +178,6 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
   bool _useScheduler = false;
   bool _useSeed = false;
 
-  // AI 反推结果模式:非空时面板只显示一条正向提示词(内容=反推标签)。
-  String? _reverseTags;
-  bool _useReverse = true;
-
   /// 已展开全文的提示词行(按标题键)。默认全收起 —— 面板要先让人一眼看全
   /// 有哪些可导入项,长提示词铺开会把下面的角色/Vibe/参数全顶出屏幕。
   final _expandedRows = <String>{};
@@ -222,12 +208,9 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
     setState(() {
       _meta = m;
       _loading = false;
-      _target ??= categoryOfModel(ref.read(generateProvider).params.model);
-      // 反推页也用,没有元数据也要还原
       _promptAppend = _prefs.promptAppend;
       if (m != null) _initSelections(m);
     });
-    if (m != null && m.loras.isNotEmpty) unawaited(_resolveLoras(m));
   }
 
   /// 使用 PNGPKG 默认的黄金分割偏移（62%）解混淆，并在当前页重新解析。
@@ -247,14 +230,10 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
         _imageBytes = restored;
         _meta = meta;
         _descrambled = true;
-        _reverseTags = null;
         _expandedRows.clear();
         _resetSelections();
         if (meta != null) _initSelections(meta);
       });
-      if (meta != null && meta.loras.isNotEmpty) {
-        unawaited(_resolveLoras(meta));
-      }
       hintSnack(context, '已按默认 62% 偏移解混淆', icon: Icons.lock_open_outlined);
     } catch (_) {
       if (mounted) hintSnack(context, '解混淆失败', icon: Icons.error_outline);
@@ -272,9 +251,6 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
     _charChecked.clear();
     _vibeChecked.clear();
     _vibeBytes = const [];
-    _loraChecked.clear();
-    _loraHits = const [];
-    _resolvingLoras = false;
     _useModel = false;
     _useRes = false;
     _useSteps = false;
@@ -286,145 +262,8 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
     _useSeed = false;
   }
 
-  // ---- LoRA 认领(元数据 → 本地库 / Civitai / 找不到) ----
-
-  /// 认领结果,与 `_meta!.loras` 同下标一一对应。
-  List<LoraResolveResult?> _loraHits = const [];
-  bool _resolvingLoras = false;
-
-  /// LoRA 区展开态(与 Vibe/生成设置同款折叠)。
-  bool _loraExpanded = true;
-
-  /// 完全覆盖(换成这一份)/ 额外添加(并进已挂的)。语义同角色、Vibe。
-  bool _loraAppend = false;
-
-  /// 勾了要挂载的行下标。库里有的和 Civitai 上有的默认都勾上(可取消)。
-  final _loraChecked = <int>{};
-
-  Future<void> _resolveLoras(ImageMetadata m) async {
-    setState(() {
-      _resolvingLoras = true;
-      _loraHits = List.filled(m.loras.length, null);
-    });
-    try {
-      final hits = await ref
-          .read(backendClientProvider)
-          .resolveLoras(
-            sessionId: (await ref.read(botSessionProvider.future))?.sessionId,
-            items: [
-              for (final l in m.loras)
-                (
-                  name: l.name,
-                  hash: l.hash ?? '',
-                  weight: l.weight,
-                  clipWeight: l.clipWeight,
-                ),
-            ],
-          );
-      if (!mounted) return;
-      setState(() {
-        _loraHits = [
-          for (var i = 0; i < m.loras.length; i++)
-            i < hits.length ? hits[i] : null,
-        ];
-        // 认领到的默认勾上 —— 点「导入」就是要这一份。
-        // Civitai 上有的一并勾:导入后先占位挂着、后台下载,不在这页做决策。
-        // 上次整区清空过就不预勾(见 [ImportPrefs.loraImport])。
-        _loraChecked.clear();
-        if (_prefs.loraImport) {
-          _loraChecked.addAll([
-            for (var i = 0; i < _loraHits.length; i++)
-              if (_loraHits[i]?.isLocal == true ||
-                  _loraHits[i]?.isCivitai == true)
-                i,
-          ]);
-        }
-      });
-    } catch (_) {
-      // 认领失败不影响其它导入项,LoRA 区退回纯展示
-    } finally {
-      if (mounted) setState(() => _resolvingLoras = false);
-    }
-  }
-
-  /// 认领结果 → 可挂载条目。权重/CLIP 权重按元数据带回;触发词已经在导入的
-  /// 提示词里了,不再重复拼(挂载项只带库里的全量清单供 UI 勾选)。
-  ActiveLora _activeLoraOf(LoraResolveResult h) => ActiveLora(
-    name: h.item!.name,
-    displayName: h.item!.displayName,
-    weight: h.weight ?? h.item!.recommendedWeight,
-    clipWeight: h.clipWeight,
-    hasTe: h.item!.hasTe,
-    triggerWords: h.item!.triggerWords,
-    previewUrl: h.item!.previewUrl,
-    type: h.item!.type,
-  );
-
-  /// 机房还没有的:入队后台下载 + 生成一条占位条目先挂上。
-  /// 导入这一步不再问「要不要下载」——用户导的就是这张图的那份配置。
-  /// 机房直拉慢则数分钟,队列跑在 provider 上,退出本页也继续;装好后就地转正。
-  ActiveLora? _pendingLoraOf(LoraResolveResult h) {
-    final vid = h.civitaiVersionId;
-    if (vid == null) return null;
-    final label = h.civitaiName.isNotEmpty ? h.civitaiName : h.name;
-    ref
-        .read(loraInstallQueueProvider.notifier)
-        .enqueue(
-          versionId: vid,
-          name: label,
-          // 跟着当前模型的底模走:k2 的 LoRA 装进 anima 库等于白装
-          // (krea 侧的列表里根本看不到它)
-          base: _loraBase,
-          weight: h.weight,
-          clipWeight: h.clipWeight,
-        );
-    return ActiveLora(
-      name: pendingLoraKey(vid),
-      displayName: label,
-      weight: h.weight ?? h.civitaiRecommendedWeight,
-      clipWeight: h.clipWeight,
-      triggerWords: h.civitaiTriggerWords,
-      previewUrl: h.civitaiPreviewUrl,
-      type: h.civitaiType,
-      pending: LoraPending(versionId: vid),
-    );
-  }
-
-  // ---- 类别路由 ----
-
-  ModelCategory get _targetCategory =>
-      _target ?? categoryOfModel(ref.read(generateProvider).params.model);
-
-  /// 这张图最匹配哪个类别(用于「切换到 xx 模型」);认不出的 ComfyUI 图为 null。
-  ModelCategory? get _imageCategory => categoryOfImage(_meta);
-
-  /// 图用的是我们支持的哪个 ComfyUI 模型;认不出 = null(不影响参数导入)。
-  ModelCategory? get _imageModel => comfyModelOfImage(_meta);
-
-  /// 跨**家族**(NAI ↔ ComfyUI,含「图两套都不沾」如 SD/A1111):只放行提示词。
-  /// 同家族内模型对不上不算跨类别 —— 那种情况逐项判断,见 [_settingItems]。
-  bool get _crossCategory => isCrossCategory(_meta, _targetCategory);
-
-  bool get _inNai => !_crossCategory && _targetCategory == ModelCategory.nai;
-
-  /// 落在两条 Modal 渠道(anima / krea)之一 —— 参数按**当前模型**那套落地。
-  bool get _inModal => !_crossCategory && !_inNai;
-
-  /// LoRA 库跟当前模型走(两边编号互不通用)。
-  String get _loraBase =>
-      _targetCategory == ModelCategory.krea ? 'krea' : 'anima';
-
-  /// LoRA 区是否放行。**底模对不上时整块不出现** —— 这是「不支持就屏蔽」里最实的
-  /// 一条:k2 的 LoRA 挂到 anima 上 ComfyUI 不报错、只是静默无效,导进来纯属误导。
-  /// 认不出模型的第三方 ComfyUI 图放行:那多半是 Civitai 上的 LoRA,装进当前库能用。
-  bool get _inLora =>
-      _inModal && (_imageModel == null || _imageModel == _targetCategory);
-
-  /// 只在「源是 a1111 语法、目标是 NovelAI」时给转换开关,别的情况转了也白转。
-  bool get _showConvert => needsPromptConversion(_meta, _targetCategory);
-
-  /// 提示词落地前的统一预处理:需要时把 a1111 权重语法转成 NAI 方言 ——
-  /// 编辑器里存的始终是 NAI 语法,发 Anima 时由服务端翻回 ComfyUI 语法。
+  bool get _inNai => _meta?.isNovelAI == true;
+  bool get _showConvert => _meta?.promptSyntax == PromptSyntax.a1111;
   String _prep(String s) =>
       _convertPrompt && _showConvert ? convertSdToNai(s) : s;
 
@@ -448,7 +287,6 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
   ({
     ImageMetadata meta,
     bool convert,
-    ModelCategory target,
     List<PromptPreset> presets,
     ({PromptPreset preset, String positive, String negative})? result,
   })?
@@ -462,12 +300,10 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
     if (m == null || !m.isNovelAI) return null;
     final presets = ref.read(promptPresetsProvider).value?.presets;
     if (presets == null) return null;
-    final target = _targetCategory;
     final cached = _presetMatchCache;
     if (cached != null &&
         identical(cached.meta, m) &&
         cached.convert == _convertPrompt &&
-        cached.target == target &&
         identical(cached.presets, presets)) {
       return cached.result;
     }
@@ -481,7 +317,6 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
     _presetMatchCache = (
       meta: m,
       convert: _convertPrompt,
-      target: target,
       presets: presets,
       result: result,
     );
@@ -495,28 +330,19 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
     return _presetMatch != null;
   }
 
-  /// Anima / Krea 都走服务端 Modal 后端,只有 Bot 授权登录能用;
-  /// 切不过去就别给按钮。
-  bool get _canSwitchCategory =>
-      _imageCategory == ModelCategory.nai ||
-      (_imageCategory != null &&
-          ref.read(authModeProvider).value == AuthMode.bot);
-
   void _initSelections(ImageMetadata m) {
     _layout = decodeSectionLayout(m.sectionLayout);
     _secOff.clear();
     _secExpanded = _prefs.sectionExpanded;
     _useNegative = m.negativePrompt.isNotEmpty;
-    _convertPrompt = needsPromptConversion(m, _targetCategory);
+    _convertPrompt = _showConvert;
     // ↓ 以下几项与这张图无关,还原上一次导入用的(见 [ImportPrefs])
     _presetImport = _prefs.presetImport;
     _charAppend = _prefs.charAppend;
     _vibeAppend = _prefs.vibeAppend;
-    _loraAppend = _prefs.loraAppend;
     _charExpanded = _prefs.charExpanded;
     _vibeExpanded = _prefs.vibeExpanded;
     _settingsExpanded = _prefs.settingsExpanded;
-    _loraExpanded = _prefs.loraExpanded;
     _charChecked.clear();
     _vibeChecked.clear();
     _vibeBytes = const [];
@@ -541,34 +367,9 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
     // 行为跟以前完全一样。
     final specs = _settingItems;
     for (final e in specs) {
-      e.set(e.unsupportedReason == null && (_prefs.settings[e.label] ?? true));
+      e.set(_prefs.settings[e.label] ?? true);
     }
     _useSeed = _prefs.useSeed; // 默认仍是不导入种子(对齐定稿 4/5)
-  }
-
-  /// 切到图片所属的模型类别,切完面板就地重算出完整字段。
-  void _switchCategory() {
-    final target = _imageCategory;
-    final m = _meta;
-    if (target == null || m == null || !_canSwitchCategory) return;
-    // 先把模型切过去:setModel 会套用该档推荐采样参数,必须发生在
-    // _initSelections 之前,否则导入的具体数值会被档位默认值盖掉。
-    final model = switch (target) {
-      ModelCategory.comfy =>
-        animaModelFromSource(m.source) ?? animaModels.first,
-      ModelCategory.krea => kreaModelFromSource(m.source) ?? kreaModels.first,
-      ModelCategory.nai => _modelFromSource(m.source) ?? models.first,
-    };
-    ref.read(generateProvider.notifier).setModel(model);
-    setState(() {
-      _target = target;
-      _initSelections(m);
-    });
-    hintSnack(
-      context,
-      context.l10n.switchedToModel(categoryLabel(target)),
-      icon: Icons.swap_horiz,
-    );
   }
 
   // ---- 模块可用性 ----
@@ -580,24 +381,12 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
   /// 或用户隐藏而收走的模块,从这里导进去也会被 stripHiddenModules 原样剥掉 ——
   /// 让人按得下去、转一圈没效果,比按不动更难懂。
   ///
-  /// 用 read 不用 watch:[_initSelections] 在 build 之外也要问同一件事。模型
-  /// 只会由本页的「切换到 xx 模型」改动,那条路自带 setState。
   String? _moduleBlocked(GenModule m) {
     final model = ref.read(generateProvider).params.model;
     final mods =
         ref.read(genModulesProvider).value ?? const GenModuleSettings();
     if (mods.isVisibleFor(m, model)) return null;
     final def = genModuleDef(m);
-    final p = providerOfModel(model);
-    // 三种拦法说清是哪一种:功能归别的渠道 / 这一档型号不支持 / 用户自己关的。
-    // 头一条照实说「归谁」而不是「你没有」—— Krea 有自己的风格参考卡,说成
-    // 「Krea 2 没有风格」会对不上他在创作页看到的东西。
-    if (def.provider != p) {
-      return context.l10n.moduleOfProvider(
-        genModuleLabel(context.l10n, def),
-        providerLabel(def.provider),
-      );
-    }
     if (!def.supportsModel(model)) {
       return context.l10n.paramUnsupported(
         modelName(model),
@@ -647,23 +436,11 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
   bool get _hasScheduler => _meta?.noiseSchedule != null;
   bool get _hasSeed => (_meta?.seed ?? '').isNotEmpty;
 
-  // ---- 生成设置清单(按类别分叉) ----
-
-  /// 当前类别下可导入的生成设置字段。跨类别时为空 —— 那种情况只放行提示词。
-  /// 这张图能导入哪些生成设置字段。
-  ///
-  /// 清单按**当前模型**的能力面生成,不是按图的模型 —— ComfyUI 是通用执行器,
-  /// 一张第三方模型的图照样解析得出尺寸/步数/CFG,没道理因为「模型不认识」就把
-  /// 这些一起封掉。对不上的项各自带 unsupportedReason 单项禁用。
-  /// 只有**跨家族**才整块返回空,那是参数体系真的对不上。
+  /// 仅 NovelAI 元数据可以回填采样设置。
   List<_SettingSpec> get _settingItems {
     final m = _meta;
-    if (m == null || _crossCategory) return const [];
-    return switch (_targetCategory) {
-      ModelCategory.nai => _naiSettingItems(m),
-      ModelCategory.comfy => _animaSettingItems(m),
-      ModelCategory.krea => _kreaSettingItems(m),
-    };
+    if (m == null || !_inNai) return const [];
+    return _naiSettingItems(m);
   }
 
   List<_SettingSpec> _naiSettingItems(ImageMetadata m) => [
@@ -717,147 +494,7 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
     if (_hasSeed) _SettingSpec('Seed', m.seed, _useSeed, (v) => _useSeed = v),
   ];
 
-  /// Anima(ComfyUI)类别的字段。只认我们前端真正支持的那一面:6 个采样器、
-  /// 5 个调度器、步数 6–50、CFG 1.0–7.0、三个模型档位。超出的**单项禁用并写明原因**,
-  /// 不静默钳到范围内 —— 悄悄改成一个用户没选的值,比明说导不了更坏。
-  List<_SettingSpec> _animaSettingItems(ImageMetadata m) {
-    final tier = animaModelFromSource(m.source);
-    final steps = int.tryParse(m.steps ?? '');
-    final cfg = double.tryParse(m.scale ?? '');
-    return [
-      if (m.source.isNotEmpty)
-        _SettingSpec(
-          '模型',
-          tier ?? m.source,
-          _useModel,
-          (v) => _useModel = v,
-          unsupportedReason: tier == null
-              ? foreignModelReason(m, ModelCategory.comfy)
-              : null,
-        ),
-      if (_hasRes)
-        _SettingSpec(
-          '分辨率',
-          '${m.width}×${m.height}',
-          _useRes,
-          (v) => _useRes = v,
-        ),
-      if (steps != null)
-        _SettingSpec(
-          'Steps',
-          m.steps!,
-          _useSteps,
-          (v) => _useSteps = v,
-          unsupportedReason: animaStepsSupported(steps)
-              ? null
-              : '支持 ${animaStepsRange.min}–${animaStepsRange.max}',
-        ),
-      if (cfg != null)
-        _SettingSpec(
-          'CFG',
-          m.scale!,
-          _useCfg,
-          (v) => _useCfg = v,
-          unsupportedReason: animaCfgSupported(cfg)
-              ? null
-              : '支持 ${animaCfgRange.min}–${animaCfgRange.max}',
-        ),
-      if (m.sampler != null)
-        _SettingSpec(
-          'Sampler',
-          animaSamplerLabel(m.sampler) ?? m.sampler!,
-          _useSampler,
-          (v) => _useSampler = v,
-          unsupportedReason: animaSamplerLabel(m.sampler) == null
-              ? '不支持的采样器'
-              : null,
-        ),
-      if (m.noiseSchedule != null)
-        _SettingSpec(
-          'Scheduler',
-          animaSchedulerLabel(m.noiseSchedule) ?? m.noiseSchedule!,
-          _useScheduler,
-          (v) => _useScheduler = v,
-          unsupportedReason: animaSchedulerLabel(m.noiseSchedule) == null
-              ? '不支持的调度器'
-              : null,
-        ),
-      if (_hasSeed) _SettingSpec('Seed', m.seed, _useSeed, (v) => _useSeed = v),
-    ];
-  }
-
-  /// Krea 2 类别的字段。字段集与 anima 一致(2026-08-10 起 sampler / scheduler
-  /// 也可导入,此前服务端不读这两项、列出来等于骗用户)。范围/白名单取 krea 自己
-  /// 那套而不是 anima 的:两张表眼下内容相同,但它们是各自模型的约定。
-  /// 超范围或不在白名单的单项禁用并写明原因,不静默钳。
-  List<_SettingSpec> _kreaSettingItems(ImageMetadata m) {
-    final tier = kreaModelFromSource(m.source);
-    final steps = int.tryParse(m.steps ?? '');
-    final cfg = double.tryParse(m.scale ?? '');
-    return [
-      if (m.source.isNotEmpty)
-        _SettingSpec(
-          '模型',
-          tier ?? m.source,
-          _useModel,
-          (v) => _useModel = v,
-          unsupportedReason: tier == null
-              ? foreignModelReason(m, ModelCategory.krea)
-              : null,
-        ),
-      if (_hasRes)
-        _SettingSpec(
-          '分辨率',
-          '${m.width}×${m.height}',
-          _useRes,
-          (v) => _useRes = v,
-        ),
-      if (steps != null)
-        _SettingSpec(
-          'Steps',
-          m.steps!,
-          _useSteps,
-          (v) => _useSteps = v,
-          unsupportedReason: kreaStepsSupported(steps)
-              ? null
-              : '支持 ${kreaStepsRange.min}–${kreaStepsRange.max}',
-        ),
-      if (cfg != null)
-        _SettingSpec(
-          'CFG',
-          m.scale!,
-          _useCfg,
-          (v) => _useCfg = v,
-          unsupportedReason: kreaCfgSupported(cfg)
-              ? null
-              : '支持 ${kreaCfgRange.min}–${kreaCfgRange.max}',
-        ),
-      if (m.sampler != null)
-        _SettingSpec(
-          'Sampler',
-          kreaSamplerLabel(m.sampler) ?? m.sampler!,
-          _useSampler,
-          (v) => _useSampler = v,
-          unsupportedReason: kreaSamplerLabel(m.sampler) == null
-              ? '不支持的采样器'
-              : null,
-        ),
-      if (m.noiseSchedule != null)
-        _SettingSpec(
-          'Scheduler',
-          kreaSchedulerLabel(m.noiseSchedule) ?? m.noiseSchedule!,
-          _useScheduler,
-          (v) => _useScheduler = v,
-          unsupportedReason: kreaSchedulerLabel(m.noiseSchedule) == null
-              ? '不支持的调度器'
-              : null,
-        ),
-      if (_hasSeed) _SettingSpec('Seed', m.seed, _useSeed, (v) => _useSeed = v),
-    ];
-  }
-
   /// 含 UI 不支持的值(未知 sampler / noise)时,整个生成设置禁止导入。
-  /// 只对 NovelAI 类别成立 —— Anima 侧是逐项禁用(见 [_animaSettingItems])。
   String? get _settingsUnsupportedReason {
     final m = _meta;
     if (m == null || !_inNai) return null;
@@ -947,9 +584,7 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
     if (_positiveOn || _useNegative) return true;
     if (_charChecked.isNotEmpty) return true;
     if (_vibeChecked.isNotEmpty) return true;
-    if (_inLora && _loraChecked.isNotEmpty) return true;
-    if (_settingsUnsupportedReason == null &&
-        _settingItems.any((e) => e.on && e.unsupportedReason == null)) {
+    if (_settingsUnsupportedReason == null && _settingItems.any((e) => e.on)) {
       return true;
     }
     return false;
@@ -973,10 +608,6 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
           m.vibes.length,
           (i) => _vibeImportable(m, i),
         ).any((v) => v);
-    final canPickLora =
-        _inLora &&
-        !_resolvingLoras &&
-        _loraHits.any((h) => h?.isLocal == true || h?.isCivitai == true);
     unawaited(
       ref
           .read(importPrefsProvider.notifier)
@@ -990,23 +621,17 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
               vibeImport: canPickVibe
                   ? _vibeChecked.isNotEmpty
                   : _prefs.vibeImport,
-              loraImport: canPickLora
-                  ? _loraChecked.isNotEmpty
-                  : _prefs.loraImport,
               promptAppend: _promptAppend,
               charAppend: _charAppend,
               vibeAppend: _vibeAppend,
-              loraAppend: _loraAppend,
               useSeed: _useSeed,
               sectionExpanded: _secExpanded,
               charExpanded: _charExpanded,
               vibeExpanded: _vibeExpanded,
               settingsExpanded: _settingsExpanded,
-              loraExpanded: _loraExpanded,
               settings: {
                 ..._prefs.settings,
-                for (final e in _settingItems)
-                  if (e.unsupportedReason == null) e.label: e.on,
+                for (final e in _settingItems) e.label: e.on,
               },
             ),
           ),
@@ -1134,67 +759,6 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
         seed: _useSeed && m.seed.isNotEmpty ? m.seed : null,
       );
     }
-
-    // 生成设置(两条 Modal 渠道)。白名单/范围校验在字段清单里做过(超出的项
-    // 压根勾不上),这里只做落地。**按当前模型那套字段落**,不是按图的模型 ——
-    // 清单本来就是按当前模型的能力面算的,落地必须用同一个基准,否则会出现
-    // 「面板按 Anima 的范围放行、却写进了 krea 的 state」这种错位。
-    // 模型档位走 applyImportedSettings 而不是 setModel —— 后者会连带套用该档的
-    // 推荐采样参数,把用户**没勾**的 Steps/CFG 一起改掉。
-    if (_inModal) {
-      final applyRes = _useRes && _hasRes;
-      final isKrea = _targetCategory == ModelCategory.krea;
-      final steps = int.tryParse(m.steps ?? '');
-      final cfg = double.tryParse(m.scale ?? '');
-      notifier.applyImportedSettings(
-        model: !_useModel
-            ? null
-            : (isKrea
-                  ? kreaModelFromSource(m.source)
-                  : animaModelFromSource(m.source)),
-        width: applyRes ? m.width : null,
-        height: applyRes ? m.height : null,
-        animaSteps: !isKrea && _useSteps ? steps : null,
-        animaCfg: !isKrea && _useCfg ? cfg : null,
-        animaSampler: !isKrea && _useSampler ? m.sampler : null,
-        animaScheduler: !isKrea && _useScheduler ? m.noiseSchedule : null,
-        kreaSteps: isKrea && _useSteps ? steps : null,
-        kreaCfg: isKrea && _useCfg ? cfg : null,
-        kreaSampler: isKrea && _useSampler ? m.sampler : null,
-        kreaScheduler: isKrea && _useScheduler ? m.noiseSchedule : null,
-        seed: _useSeed && m.seed.isNotEmpty ? m.seed : null,
-      );
-    }
-
-    if (_inLora) {
-      // LoRA:勾中的都挂上(权重/CLIP 权重按元数据带回)。库里没有的走占位 +
-      // 后台下载,装好就地转正。触发词已经在导入的提示词里了,不再重复拼。
-      final picked = <ActiveLora>[];
-      for (var i = 0; i < _loraHits.length; i++) {
-        final h = _loraHits[i];
-        if (h == null || !_loraChecked.contains(i)) continue;
-        if (h.isLocal && h.item != null) {
-          picked.add(_activeLoraOf(h));
-        } else if (h.isCivitai) {
-          final p = _pendingLoraOf(h);
-          if (p != null) picked.add(p);
-        }
-      }
-      if (picked.isNotEmpty) {
-        // applyLoraSelection 语义是「按这份整体替换」,追加时先并上已挂的
-        // (同名以导入的为准 —— 用户要的是图里那个权重)。
-        final toApply = _loraAppend
-            ? <ActiveLora>[
-                for (final old in ref.read(generateProvider).loras)
-                  if (!picked.any((p) => p.name == old.name)) old,
-                ...picked,
-              ]
-            : picked;
-        final n = notifier.applyLoraSelection(toApply);
-        msgs.add('$n 个 LoRA');
-      }
-    }
-
     // Vibe:有原图的带图导入(生成时按当前模型现场编码);仅编码的挂到
     // 来源模型的编码键下(换模型生成时无原图可重编码,会被停用提示)。
     if (_inNai && _vibeChecked.isNotEmpty) {
@@ -1359,57 +923,12 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
     }
   }
 
-  /// AI 反推:弹窗选模型 → 反推 → 成功后关弹窗,面板切到「反推结果」单条正向页。
-  Future<void> _reverse() async {
-    final tags = await showAppDialog<String>(
-      context: context,
-      builder: (_) => _ReverseDialog(bytes: _imageBytes),
-    );
-    if (tags == null || tags.isEmpty || !mounted) return;
-    setState(() {
-      _reverseTags = tags;
-      _useReverse = true;
-    });
-  }
-
-  /// 导入反推结果:标签串替换正向提示词,或新建一格分区。
-  void _importReverse() {
-    final tags = _reverseTags;
-    if (tags == null || !_useReverse) return;
-    unawaited(
-      ref
-          .read(importPrefsProvider.notifier)
-          .save(_prefs.copyWith(promptAppend: _promptAppend)),
-    );
-    final before = _before();
-    final notifier = ref.read(generateProvider.notifier);
-    final sectionsEnabled = _sectionsEnabled;
-    if (_promptAppend) {
-      if (sectionsEnabled) {
-        notifier.addPromptSection(positive: tags);
-      } else {
-        notifier.appendPrompts(positive: tags);
-      }
-    } else {
-      notifier.replacePrompts(positive: tags);
-    }
-    _finish(
-      !_promptAppend
-          ? '已导入反推结果到正向提示词'
-          : (sectionsEnabled ? '已导入反推结果到新分区' : '已追加反推结果到正向提示词'),
-      Icons.download_done,
-      before,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final scheme = context.scheme;
     final Widget body;
     if (_loading) {
       body = const CenteredLoading();
-    } else if (_reverseTags != null) {
-      body = SafeArea(top: false, child: _reverseBody(scheme));
     } else {
       body = SafeArea(
         top: false,
@@ -1422,61 +941,29 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
           icon: const Icon(Icons.close),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: Text(
-          _reverseTags != null ? 'AI 反推结果' : context.l10n.importImage,
-        ),
+        title: Text(context.l10n.importImage),
         centerTitle: true,
-        actions: _reverseTags != null
-            ? null
-            : [
-                TextButton.icon(
-                  onPressed: _loading || _descrambling || _descrambled
-                      ? null
-                      : _descramble,
-                  icon: _descrambling
-                      ? const SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.lock_open_outlined, size: 18),
-                  label: Text(_descrambled ? '已解混淆' : '解混淆'),
-                ),
-                const SizedBox(width: 4),
-              ],
+        actions: [
+          TextButton.icon(
+            onPressed: _loading || _descrambling || _descrambled
+                ? null
+                : _descramble,
+            icon: _descrambling
+                ? const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.lock_open_outlined, size: 18),
+            label: Text(_descrambled ? '已解混淆' : '解混淆'),
+          ),
+          const SizedBox(width: 4),
+        ],
       ),
       body: body,
       // 无元数据时四个「用作」按钮已移到正文居中,底栏留空,避免大片空档 + 吊底。
-      bottomNavigationBar: _loading || (_meta == null && _reverseTags == null)
+      bottomNavigationBar: _loading || _meta == null
           ? null
           : _bottomBar(scheme),
-    );
-  }
-
-  // ---- 反推结果:只有一条正向提示词 ----
-  Widget _reverseBody(ColorScheme scheme) {
-    final tags = _reverseTags!;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-      children: [
-        _infoCard(scheme, reverse: true),
-        const SizedBox(height: 16),
-        Text(
-          '反推结果',
-          style: context.texts.titleMedium!.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: 11),
-        _fixedRow(
-          scheme,
-          icon: Icons.notes,
-          title: context.l10n.positivePrompt,
-          preview: tags,
-          checked: _useReverse,
-          onTap: () => setState(() => _useReverse = !_useReverse),
-          footer: _promptModeSeg(scheme),
-        ),
-      ],
     );
   }
 
@@ -1533,7 +1020,7 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  _useAsRow(scheme, reverse: false, onPage: true),
+                  _useAsRow(scheme, onPage: true),
                 ],
               ),
             ),
@@ -1553,15 +1040,8 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
         _infoCard(scheme),
         const SizedBox(height: 16),
         // 跨家族:说清这是哪个模型的图,给一键切过去;不切就只导提示词
-        if (_crossCategory) ...[
+        if (!_inNai) ...[
           _crossCategoryBanner(scheme, m),
-          const SizedBox(height: 14),
-        ]
-        // 同家族但模型不同(k2 图 → Anima、或第三方 ComfyUI 图):参数照导,
-        // 只是「模型」那一项导不了(LoRA 区也会因底模不通用而收走)。
-        // 与上面那条跨家族的封锁不是一回事,别混为一谈。
-        else if (_inModal && _imageModel != _targetCategory) ...[
-          _foreignModelBanner(scheme),
           const SizedBox(height: 14),
         ],
         Text(
@@ -1628,13 +1108,6 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
           _vibeSection(scheme, m),
           const SizedBox(height: 9),
         ],
-        // LoRA:哈希→名称→Civitai 三级认领,库里没有的随导入后台下载。
-        // 排在生成设置之前 —— 缺 LoRA 往往要先下载(有等待),让人先看见先动手。
-        // 仅 anima → anima 出现:NAI 出图链路没有 LoraLoader,摆出来点了也不会生效。
-        if (_inLora && m.loras.isNotEmpty) ...[
-          _loraSection(scheme, m),
-          const SizedBox(height: 9),
-        ],
         // 生成设置
         if (_settingItems.isNotEmpty) ...[
           _settingsSection(scheme, m),
@@ -1644,15 +1117,12 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
     );
   }
 
-  /// 跨类别横幅:哪个模型的图 + 当前是什么 + 一键切过去。
+  /// 其他图片格式只导入提示词。
   Widget _crossCategoryBanner(ColorScheme scheme, ImageMetadata m) {
-    final imageCat = _imageCategory;
-    final text = imageCat != null
-        ? context.l10n.promptOnlyCrossModel(
-            categoryLabel(imageCat),
-            categoryLabel(_targetCategory),
-          )
-        : context.l10n.promptOnlyUnknown(_sourceLabel(m.sourceType));
+    final source = importedModelName(m);
+    final text = source == null
+        ? context.l10n.promptOnlyUnknown(_sourceLabel(m.sourceType))
+        : context.l10n.promptOnlyCrossModel(source, 'NovelAI');
     return Container(
       padding: const EdgeInsets.fromLTRB(13, 11, 13, 11),
       decoration: BoxDecoration(
@@ -1672,81 +1142,6 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
                   text,
                   style: context.texts.bodySmall!.copyWith(height: 1.5),
                 ),
-                if (imageCat != null) ...[
-                  const SizedBox(height: 9),
-                  if (_canSwitchCategory)
-                    FilledButton.tonalIcon(
-                      onPressed: _switchCategory,
-                      icon: const Icon(Icons.swap_horiz, size: 17),
-                      label: Text('切换到 ${categoryLabel(imageCat)} 模型'),
-                      style: FilledButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    )
-                  else
-                    Text(
-                      ref.watch(botSessionProvider).value == null
-                          ? '${categoryLabel(imageCat)} 暂未开放'
-                          : '${categoryLabel(imageCat)} 仅 Bot 账户可用,无法切换',
-                      style: context.texts.bodySmall!.copyWith(
-                        fontSize: 11,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 同家族异模型横幅:参数体系对得上(都是 ComfyUI 那套),只是模型不是这一个。
-  /// 语气比跨家族那条轻 —— 那条是「只能导提示词」,这条是「大部分照导」。
-  Widget _foreignModelBanner(ColorScheme scheme) {
-    final other = _imageModel;
-    final imageCat = _imageCategory;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(13, 11, 13, 11),
-      decoration: BoxDecoration(
-        color: context.raisedFill(scheme.surfaceContainerHigh),
-        borderRadius: BorderRadius.circular(14),
-        border: context.edgeBorder,
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            Icons.warning_amber_rounded,
-            size: 18,
-            color: scheme.onSurfaceVariant,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  other != null
-                      ? context.l10n.partialCrossModel(
-                          categoryLabel(other),
-                          categoryLabel(_targetCategory),
-                        )
-                      : context.l10n.partialUnknown,
-                  style: context.texts.bodySmall!.copyWith(height: 1.5),
-                ),
-                if (imageCat != null && _canSwitchCategory) ...[
-                  const SizedBox(height: 9),
-                  FilledButton.tonalIcon(
-                    onPressed: _switchCategory,
-                    icon: const Icon(Icons.swap_horiz, size: 17),
-                    label: Text('切换到 ${categoryLabel(imageCat)} 模型'),
-                    style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
@@ -1959,210 +1354,15 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
     );
   }
 
-  /// LoRA 区:与 Vibe 同一副骨架(_section 外壳 + 42px 缩略图行 + 同款勾选框),
-  /// 不再是之前那种细行小字的自制样式。
-  Widget _loraSection(ColorScheme scheme, ImageMetadata m) {
-    // 能挂的 = 库里有的 + Civitai 上有的(后者导入后自动下载)
-    final mountable = [
-      for (var i = 0; i < _loraHits.length; i++)
-        if (_loraHits[i]?.isLocal == true || _loraHits[i]?.isCivitai == true) i,
-    ];
-    final allOn =
-        mountable.isNotEmpty && _loraChecked.length == mountable.length;
-    return _section(
-      scheme,
-      icon: Icons.layers_outlined,
-      iconColor: scheme.primary,
-      title: 'LoRA',
-      count: '${_loraChecked.length}/${mountable.length}',
-      allOn: allOn,
-      onToggleAll: mountable.isEmpty
-          ? null
-          : () => setState(() {
-              if (allOn) {
-                _loraChecked.clear();
-              } else {
-                _loraChecked
-                  ..clear()
-                  ..addAll(mountable);
-              }
-            }),
-      expanded: _loraExpanded,
-      onToggleExpand: () => setState(() => _loraExpanded = !_loraExpanded),
-      child: Column(
-        children: [
-          _overrideSeg(
-            scheme,
-            _loraAppend,
-            (v) => setState(() => _loraAppend = v),
-          ),
-          const SizedBox(height: 9),
-          if (_resolvingLoras)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 9),
-              child: Row(
-                children: [
-                  const SizedBox(
-                    width: 13,
-                    height: 13,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  const SizedBox(width: 9),
-                  Text(
-                    '正在认领…',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          for (var i = 0; i < m.loras.length; i++) ...[
-            _loraRow(scheme, m.loras[i], _loraHits.elementAtOrNull(i), i),
-            if (i != m.loras.length - 1) const SizedBox(height: 9),
-          ],
-        ],
-      ),
-    );
-  }
-
-  /// 一条 LoRA:缩略图 + 名字 + 状态副行 + 右侧动作(勾选 / 不可用)。
-  Widget _loraRow(
-    ColorScheme scheme,
-    LoraInfo lora,
-    LoraResolveResult? hit,
-    int index,
-  ) {
-    final selectable = hit?.isLocal == true || hit?.isCivitai == true;
-    final picked = selectable && _loraChecked.contains(index);
-    // 底模对不上的装了也用不上(不生效或画崩),必须显眼。
-    // Civitai 上 anima 的 baseModel 字符串是「Anima」、k2 的是「Krea 2」。
-    final wrongBase =
-        hit != null &&
-        hit.isCivitai &&
-        hit.civitaiBaseModel.isNotEmpty &&
-        !hit.civitaiBaseModel.toLowerCase().contains(_loraBase);
-
-    // 副行:状态 + 权重,和 Vibe 行的参数副行同一套排版
-    final weightText = lora.clipWeight == null
-        ? '权重 ${lora.weight}'
-        : '权重 ${lora.weight} · CLIP ${lora.clipWeight}';
-    final String status;
-    Color statusColor = scheme.onSurfaceVariant;
-    if (hit == null) {
-      status = _resolvingLoras ? '认领中' : '未认领';
-    } else if (hit.isLocal) {
-      status = hit.matchedBy == 'name' ? '名称匹配·版本可能不同' : '库中已有';
-      if (hit.matchedBy == 'name') statusColor = scheme.tertiary;
-    } else if (hit.isCivitai) {
-      status = wrongBase
-          ? 'Civitai · 底模 ${hit.civitaiBaseModel}'
-          : 'Civitai · 导入后自动下载';
-      if (wrongBase) statusColor = scheme.error;
-    } else {
-      status = (lora.hash?.isNotEmpty ?? false)
-          ? '库中与 Civitai 都没有'
-          : '无哈希,只能靠名字找';
-    }
-
-    final preview = hit?.item?.previewUrl.isNotEmpty == true
-        ? hit!.item!.previewUrl
-        : (hit?.civitaiPreviewUrl ?? '');
-
-    return Opacity(
-      opacity: hit == null || hit.isLocal || hit.isCivitai ? 1 : .5,
-      child: InkWell(
-        onTap: selectable
-            ? () => setState(() {
-                if (!_loraChecked.remove(index)) _loraChecked.add(index);
-              })
-            : null,
-        borderRadius: BorderRadius.circular(11),
-        child: Container(
-          padding: const EdgeInsets.all(9),
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(11),
-          ),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(9),
-                child: SizedBox(
-                  width: 42,
-                  height: 42,
-                  child: preview.isEmpty
-                      ? Container(
-                          color: scheme.surfaceContainerHighest,
-                          child: Icon(
-                            Icons.auto_awesome_outlined,
-                            size: 20,
-                            color: scheme.outline,
-                          ),
-                        )
-                      : RemoteImage(
-                          preview,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => Container(
-                            color: scheme.surfaceContainerHighest,
-                            child: Icon(
-                              Icons.auto_awesome_outlined,
-                              size: 20,
-                              color: scheme.outline,
-                            ),
-                          ),
-                        ),
-                ),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      hit?.label ?? lora.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.texts.bodyMedium!.copyWith(
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '$status · $weightText',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: mono(context, size: 10.5, color: statusColor),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (selectable)
-                _checkBox(scheme, picked, size: 20)
-              else if (hit != null && !_resolvingLoras)
-                Icon(Icons.block, size: 18, color: scheme.outline),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   // ---- 顶部信息卡 ----
-  Widget _infoCard(
-    ColorScheme scheme, {
-    bool noMeta = false,
-    bool reverse = false,
-  }) {
+  Widget _infoCard(ColorScheme scheme, {bool noMeta = false}) {
     final m = _meta;
-    final simple = noMeta || reverse; // 无徽标 / 无完整元数据入口
+    final simple = noMeta; // 无徽标 / 无完整元数据入口
     final hasDims = m != null && (m.width > 0 || m.height > 0);
     final String subtitle;
     if (hasDims) {
       subtitle = '${m.width}×${m.height} · $_sizeText';
-    } else if (noMeta && !reverse) {
+    } else if (noMeta) {
       subtitle = context.l10n.noParamsSize(_sizeText);
     } else {
       subtitle = _sizeText;
@@ -2643,7 +1843,7 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
     final unsupported = _settingsUnsupportedReason;
     final items = _settingItems;
     // 计数只算真能导的项:超出支持面的格子勾不上,算进分母会让「3/8」看着像漏勾了
-    final selectable = items.where((e) => e.unsupportedReason == null).toList();
+    final selectable = items;
     final checkedCount = unsupported != null
         ? 0
         : selectable.where((e) => e.on).length;
@@ -2702,13 +1902,12 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
   }
 
   Widget _settingTile(ColorScheme scheme, _SettingSpec e) {
-    final blocked = e.unsupportedReason != null;
     return Material(
       color: scheme.surfaceContainerHigh,
       borderRadius: BorderRadius.circular(11),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: blocked ? null : () => setState(() => e.set(!e.on)),
+        onTap: () => setState(() => e.set(!e.on)),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 11),
           child: Row(
@@ -2726,26 +1925,8 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
                       e.value,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style:
-                          mono(
-                            context,
-                            size: 13,
-                            color: blocked ? scheme.outline : null,
-                          ).copyWith(
-                            decoration: blocked
-                                ? TextDecoration.lineThrough
-                                : null,
-                            decorationThickness: 2,
-                          ),
+                      style: mono(context, size: 13),
                     ),
-                    // 只废掉这一格并说明原因,不牵连整组其它字段
-                    if (blocked)
-                      Text(
-                        e.unsupportedReason!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 10, color: scheme.error),
-                      ),
                   ],
                 ),
               ),
@@ -2760,10 +1941,7 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
                 ),
                 const SizedBox(width: 4),
               ],
-              if (blocked)
-                Icon(Icons.block, size: 18, color: scheme.outline)
-              else
-                _checkBox(scheme, e.on, size: 20),
+              _checkBox(scheme, e.on, size: 20),
             ],
           ),
         ),
@@ -3001,8 +2179,6 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
 
   // ---- 底部栏 ----
   Widget _bottomBar(ColorScheme scheme) {
-    final reverse = _reverseTags != null;
-    final showCta = reverse || _meta != null;
     return Docked(
       child: ColoredBox(
         color: context.raisedFill(Colors.transparent),
@@ -3013,29 +2189,23 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _useAsRow(scheme, reverse: reverse),
-                if (showCta) ...[
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    height: 54,
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: _acting
-                          ? null
-                          : (reverse
-                                ? (_useReverse ? _importReverse : null)
-                                : (_hasAnySelection ? _import : null)),
-                      icon: const Icon(Icons.download, size: 22),
-                      label: Text(
-                        context.l10n.importSelected,
-                        style: const TextStyle(
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w700,
-                        ),
+                _useAsRow(scheme),
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 54,
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: !_acting && _hasAnySelection ? _import : null,
+                    icon: const Icon(Icons.download, size: 22),
+                    label: Text(
+                      context.l10n.importSelected,
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-                ],
+                ),
               ],
             ),
           ),
@@ -3044,13 +2214,9 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
     );
   }
 
-  /// 四个「用作」按钮一行(反推结果页不重复提供「反推」)。
+  /// 用作图生图、风格参考或角色参考。
   /// [onPage]:直接压在页面上(不在底栏里)。
-  Widget _useAsRow(
-    ColorScheme scheme, {
-    required bool reverse,
-    bool onPage = false,
-  }) {
+  Widget _useAsRow(ColorScheme scheme, {bool onPage = false}) {
     return Row(
       children: [
         _useAsBtn(
@@ -3079,12 +2245,6 @@ class _ImportImagePanelState extends ConsumerState<ImportImagePanel> {
           blocked: _moduleBlocked(GenModule.charRef),
           onPage: onPage,
         ),
-        if (!reverse) ...[
-          const SizedBox(width: 8),
-          // 反推走 Bot 的 tagger 服务,产出只是一串提示词,跟当前出图模型
-          // 没有关系 —— 不跟着上面三个一起禁。
-          _useAsBtn(scheme, Icons.auto_awesome, '反推', _reverse, onPage: onPage),
-        ],
       ],
     );
   }
@@ -3205,19 +2365,9 @@ String _settingLabel(AppLocalizations l, String label) => switch (label) {
 };
 
 class _SettingSpec {
-  _SettingSpec(
-    this.label,
-    this.value,
-    this.on,
-    this._setter, {
-    this.unsupportedReason,
-  });
+  _SettingSpec(this.label, this.value, this.on, this._setter);
   final String label;
   final String value;
-
-  /// 该项超出本机支持面时的原因(采样器不在白名单、步数超范围…)。
-  /// 有值 = 这一格禁选并显示原因,只废掉这一项,不牵连整组其它字段。
-  final String? unsupportedReason;
   bool on;
   final void Function(bool) _setter;
   void set(bool v) {
@@ -3309,182 +2459,6 @@ class _SlideSeg extends StatelessWidget {
               ],
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// AI 反推弹窗:选反推模型(当前仅一个)→ 开始反推 → 成功后 pop 返回标签串。
-/// 走 Bot 后端 `/api/wd-tagger`(转发 HuggingFace tagger Space)。
-class _ReverseDialog extends ConsumerStatefulWidget {
-  const _ReverseDialog({required this.bytes});
-  final Uint8List bytes;
-
-  @override
-  ConsumerState<_ReverseDialog> createState() => _ReverseDialogState();
-}
-
-class _ReverseDialogState extends ConsumerState<_ReverseDialog> {
-  bool _running = false;
-  String? _error;
-  int _model = 0; // 预留多模型;当前仅一个
-
-  Future<void> _start() async {
-    setState(() {
-      _running = true;
-      _error = null;
-    });
-    try {
-      final session = await ref.read(botSessionProvider.future);
-      if (session == null) {
-        throw Exception('暂未开放');
-      }
-      final b64 = base64Encode(widget.bytes);
-      final r = await ref
-          .read(backendClientProvider)
-          .wdTagger(sessionId: session.sessionId, imageBase64: b64);
-      if (!r.success || r.tags.isEmpty) {
-        throw Exception(r.message.isNotEmpty ? r.message : '反推失败,请稍后重试');
-      }
-      if (!mounted) return;
-      Navigator.of(context).pop(r.tags);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _running = false;
-        _error = '$e'.replaceFirst('Exception: ', '');
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = context.scheme;
-    return AlertDialog(
-      title: const Text('AI 反推'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              '选择反推模型',
-              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 10),
-            _modelOption(
-              scheme,
-              0,
-              'pixai-tagger',
-              'Danbooru 标签体系 · 识别角色 / 画风 / 通用标签',
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.error_outline, size: 16, color: scheme.error),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      _error!,
-                      style: TextStyle(fontSize: 12, color: scheme.error),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            if (_running) ...[
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    '反推中,请稍候…',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _running ? null : () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: _running ? null : _start,
-          child: const Text('开始反推'),
-        ),
-      ],
-    );
-  }
-
-  Widget _modelOption(ColorScheme scheme, int index, String name, String desc) {
-    final selected = _model == index;
-    final solid = selected && context.skin.float;
-    return Material(
-      color: selected
-          ? (solid
-                ? scheme.primary
-                : scheme.primaryContainer.withValues(alpha: .35))
-          : scheme.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: _running ? null : () => setState(() => _model = index),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-          child: Row(
-            children: [
-              Icon(
-                selected
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_unchecked,
-                size: 20,
-                color: selected
-                    ? (solid ? scheme.onPrimary : scheme.primary)
-                    : scheme.outline,
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      style: context.texts.bodyMedium!.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: solid ? scheme.onPrimary : null,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      desc,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: solid
-                            ? scheme.onPrimary.withValues(alpha: .8)
-                            : scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

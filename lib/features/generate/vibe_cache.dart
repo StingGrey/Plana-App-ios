@@ -9,7 +9,7 @@ import '../vibe_library/naiv4vibe_codec.dart' show jsNum, kModelToEncodingKey;
 
 /// 持久化的 Vibe 编码缓存(目录制):每条编码一个文件,
 /// 文件名 `{图字节哈希}_{模型键}_{IE}.enc`,内容即编码串。
-/// 内容寻址,重选同图 / 重启 / 直连↔bot 互切均命中,不重复编码扣点;
+/// 内容寻址,重选同图 / 重启均命中,不重复编码扣点;
 /// 也是编码的**唯一真相**——.naiv4vibe 文件里的 encodings 只在导入时灌入、
 /// 导出时收集,生成链路只查这里。
 ///

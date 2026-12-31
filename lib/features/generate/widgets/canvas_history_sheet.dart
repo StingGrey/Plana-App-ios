@@ -335,12 +335,6 @@ String historyChanges(CanvasHistoryEntry before, CanvasHistoryEntry after) {
     before.countOf('charRefs'),
     after.countOf('charRefs'),
   );
-  count(
-    '风格参考',
-    before.countOf('kreaStyleRefs'),
-    after.countOf('kreaStyleRefs'),
-  );
-  count('LoRA', a.loras.length, b.loras.length);
   if (before.has('img2img') != after.has('img2img')) {
     out.add(after.has('img2img') ? l.addedBaseImage : l.removedBaseImage);
   }

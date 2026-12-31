@@ -193,8 +193,6 @@ void main() {
 
     // token 直连线:额度见底后 NAI **不报错**,而是安静改按 Anlas 计价。
     // 那会儿按钮还写「免费」就是在让用户不知情地花钱。
-    // (bot 线不走这条:服务端取号时就避开见底的号,全见底直接拒绝出图,
-    //  所以那边由调用方传 false,免费仍是真免费。)
     group('额度见底 → 免费尺寸转收费', () {
       test('V5 免费尺寸不再是 0,按正常价收', () {
         const v5 = 'NAI 5.0 Full';
@@ -236,13 +234,6 @@ void main() {
         expect(inpaint(charged: false), 0);
         expect(inpaint(charged: true), 30);
       });
-
-      test('anima / krea 恒 0(压根不扣 Anlas)', () {
-        expect(
-          estimateCost(_s(model: 'Anima Turbo'), isOpus: true, v5Charged: true),
-          0,
-        );
-      });
     });
 
     test('重绘同样吃 1.5 倍(按发送尺寸算)', () {
@@ -266,10 +257,6 @@ void main() {
     );
     // 无底图时 strength 不参与折算(image 为 null)
     expect(half, full);
-  });
-
-  test('Anima 不计 Anlas(走 Modal 后端)', () {
-    expect(estimateCost(_s(model: 'Anima Turbo', steps: 40), isOpus: false), 0);
   });
 
   group('res_rules', () {

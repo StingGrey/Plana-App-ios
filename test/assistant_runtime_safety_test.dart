@@ -25,13 +25,11 @@ import 'package:plana_app/features/assistant/domain/turn_request.dart';
 import 'package:plana_app/features/assistant/domain/usage.dart';
 import 'package:plana_app/features/assistant/endpoints_page.dart';
 import 'package:plana_app/features/assistant/image_gen/image_gen_client.dart';
-import 'package:plana_app/features/assistant/image_gen/image_models.dart';
 import 'package:plana_app/features/assistant/llm/anthropic_provider.dart';
 import 'package:plana_app/features/assistant/llm/gemini_provider.dart';
 import 'package:plana_app/features/assistant/llm/llm_image.dart';
 import 'package:plana_app/features/assistant/llm/llm_provider.dart';
 import 'package:plana_app/features/assistant/llm/openai_provider.dart';
-import 'package:plana_app/features/assistant/llm/plana_channel_provider.dart';
 import 'package:plana_app/features/assistant/presets/default_rules.dart';
 import 'package:plana_app/features/assistant/presets/preset_rule.dart';
 import 'package:plana_app/features/assistant/presets/rules_file.dart';
@@ -208,10 +206,6 @@ class _FakeOnlineWiki implements OnlineTags {
     queried.add(tag);
     return wikis[tag];
   }
-
-  @override
-  Future<List<String>?> filterRoles(String userText, List<String> tags) async =>
-      null;
 }
 
 class _FixedPref extends AssistantModelPrefNotifier {
@@ -425,59 +419,14 @@ sections: *e
         overrides: [
           secureStorageProvider.overrideWithValue(storage),
           assistantModelPrefProvider.overrideWith(() => _FixedPref('custom:ep1/m')),
-          assistantBotAuthorizedProvider.overrideWithValue(true),
-          agentModelsProvider.overrideWith(
-            (ref) async => parseAgentModels({
-              'active': 'glm',
-              'choices': {
-                'glm': {'name': 'GLM'},
-              },
-            }),
-          ),
         ],
       );
       addTearDown(c.dispose);
       await c.read(customEndpointsProvider.future);
       await c.read(assistantModelPrefProvider.future);
-      await c.read(agentModelsProvider.future);
 
       expect(c.read(assistantEndpointProvider), isNull);
-      expect(c.read(assistantModelProvider)?.key, 'glm');
-    });
-
-    test('imageModelChoicesProvider 与 assistantBotAuthorizedProvider 取交集', () async {
-      final c = ProviderContainer(
-        overrides: [
-          assistantBotAuthorizedProvider.overrideWithValue(false),
-          planaImageChannelsProvider.overrideWith(
-            (ref) async => parsePlanaImageChannels({
-              'channels': [
-                {'key': 'big_gpt', 'name': 'GPT Image'},
-              ],
-              'authorized': true,
-            }),
-          ),
-          customEndpointsProvider.overrideWith(
-            () => _StubEndpoints([
-              _ep(
-                AgentApiFormat.openai,
-                id: 'img1',
-                model: '',
-                imageModels: ['gpt-image-1'],
-              ),
-            ]),
-          ),
-        ],
-      );
-      addTearDown(c.dispose);
-      await c.read(planaImageChannelsProvider.future);
-      await c.read(customEndpointsProvider.future);
-
-      final list = c.read(imageModelChoicesProvider);
-      expect(list.first.key, 'plana:big_gpt');
-      expect(list.first.available, isFalse);
-      expect(list.last.key, 'custom:img1/gpt-image-1');
-      expect(list.last.available, isTrue);
+      expect(c.read(assistantModelProvider), isNull);
     });
 
     testWidgets('EndpointsPage: 非法 URL 不红屏,放行公网 http:// IP,出图模型高亮使用中', (
@@ -503,10 +452,6 @@ sections: *e
             assistantModelPrefProvider.overrideWith(
               () => _FixedPref('image:custom:ep_img/gpt-image-1'),
             ),
-            planaImageChannelsProvider.overrideWith(
-              (ref) async => (channels: const <PlanaImageChannel>[], authorized: false),
-            ),
-            assistantBotAuthorizedProvider.overrideWithValue(false),
           ],
           child: const MaterialApp(
             locale: Locale('zh'),
@@ -544,7 +489,7 @@ sections: *e
     });
   });
 
-  group('3. 三厂商 Provider、PlanaChannel、生图客户端与图片预处理', () {
+  group('3. 三厂商 Provider、生图客户端与图片预处理', () {
     test('所有带鉴权请求禁用重定向且 stream=false 发 Accept: application/json', () async {
       final seen = <http.BaseRequest>[];
       final mock = MockClient.streaming((req, _) async {
@@ -553,13 +498,6 @@ sections: *e
           return http.StreamedResponse(
             Stream.value(utf8.encode('{"data":[{"id":"m"}]}')),
             200,
-          );
-        }
-        if (req.url.path.endsWith('/api/agent/channel')) {
-          return http.StreamedResponse(
-            Stream.value(utf8.encode('event: final\ndata: {"text":"ok"}\n\n')),
-            200,
-            headers: {'content-type': 'text/event-stream'},
           );
         }
         return http.StreamedResponse(
@@ -589,20 +527,7 @@ sections: *e
         stream: false,
       ).toList();
       await openai.listModels(client: mock);
-      await PlanaChannelProvider(
-        baseUrl: 'https://plana.test',
-        sessionId: 'sid',
-        model: 'glm',
-        imageModel: 'nai_v5_full',
-      ).chat(
-        const LlmRequest(
-          system: 's',
-          messages: [(role: 'user', content: 'hi', images: [])],
-        ),
-        client: mock,
-      ).toList();
-
-      expect(seen, hasLength(3));
+      expect(seen, hasLength(2));
       for (final r in seen) {
         expect(r.followRedirects, isFalse, reason: '${r.url}');
       }
@@ -684,47 +609,6 @@ sections: *e
           isA<AgentFailure>().having((e) => e.message, 'msg', 'stream broken'),
         ),
       );
-    });
-
-    test('PlanaChannelProvider 与 PlanaImageClient 在无尾随空行 EOF 时刷出最后一帧', () async {
-      final chMock = MockClient(
-        (_) async => http.Response(
-          'event: final\ndata: {"text":"eof ok","reasoning":""}',
-          200,
-          headers: {'content-type': 'text/event-stream'},
-        ),
-      );
-      final chRes = await PlanaChannelProvider(
-        baseUrl: 'https://plana.test',
-        sessionId: 'sid',
-        model: 'glm',
-        imageModel: 'nai_v5_full',
-      ).chat(
-        const LlmRequest(
-          system: 's',
-          messages: [(role: 'user', content: 'x', images: [])],
-        ),
-        client: chMock,
-      ).last;
-      expect(chRes.text, 'eof ok');
-
-      final png = base64Encode([0x89, 0x50, 0x4E, 0x47, 1, 2]);
-      final imgMock = MockClient(
-        (_) async => http.Response(
-          'event: final\ndata: {"image":"data:image/png;base64,$png"}',
-          200,
-          headers: {'content-type': 'text/event-stream'},
-        ),
-      );
-      final bytes = await PlanaImageClient(
-        baseUrl: 'https://plana.test',
-        sessionId: 'sid',
-        channel: 'c',
-      ).generate(
-        (prompt: 'cat', images: const [], size: '', aspect: ''),
-        client: imgMock,
-      );
-      expect(bytes.take(4), [0x89, 0x50, 0x4E, 0x47]);
     });
 
     test('Gemini: 拦截检测、收紧 thinking 正则、ping 不带 thinkingConfig、_parts 容错', () async {
@@ -1544,12 +1428,4 @@ sections: *e
       expect(changed.removed.single, hasLength(1));
     });
   });
-}
-
-class _StubEndpoints extends CustomEndpointsNotifier {
-  _StubEndpoints(this.list);
-  final List<CustomEndpoint> list;
-
-  @override
-  Future<List<CustomEndpoint>> build() async => list;
 }

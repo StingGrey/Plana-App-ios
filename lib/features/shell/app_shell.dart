@@ -5,12 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../core/auth/auth_mode.dart';
-import '../../core/auth/bot_session_store.dart';
 import '../../core/auth/nai_credential_login.dart';
 import '../../core/auth/token_store.dart';
-import '../../core/net/backend_config.dart';
-import '../../core/net/bot_socket.dart';
 import '../../core/net/nai_status.dart';
 import '../../core/platform/platform_support.dart';
 import '../../core/store/app_stores.dart';
@@ -116,25 +112,12 @@ class _AppShellState extends ConsumerState<AppShell>
     // 预热鉴权/后端配置(懒加载 AsyncNotifier 的 storage 首读在此触发,
     // 否则冷启动后立刻点「生成」会在 loading 态被误判成未授权/没 token)。
     ref.read(tokenProvider);
-    ref.read(botSessionProvider);
-    ref.read(backendBaseProvider);
     // 账号密码登录的 JWT 临期静默换新(非该来源的令牌自动跳过)。
     ref.read(naiTokenAutoRefreshProvider);
-    unawaited(_syncBotSocket());
-    ref.listenManual(authModeProvider, (_, _) => _syncBotSocket());
-    ref.listenManual(botSessionProvider, (_, _) => _syncBotSocket());
-    ref.listenManual(backendBaseProvider, (_, _) => _syncBotSocket());
     final naiStatus = ref.read(naiStatusProvider.notifier)..setForeground(true);
     _life = AppLifecycleListener(
-      onResume: () {
-        BotSocket.instance.setForeground(true);
-        unawaited(_syncBotSocket());
-      },
       onShow: () => naiStatus.setForeground(true),
-      onHide: () {
-        BotSocket.instance.setForeground(false);
-        naiStatus.setForeground(false);
-      },
+      onHide: () => naiStatus.setForeground(false),
     );
     _schedulePrompts();
   }
@@ -142,10 +125,9 @@ class _AppShellState extends ConsumerState<AppShell>
   /// 出图失败提示正在等状态刷新,这期间不弹新事故提示。
   bool _genErrorPending = false;
 
-  bool get _naiModel =>
-      !m.isModalModel(ref.read(generateProvider).params.model);
+  bool get _naiModel => m.isNaiModel(ref.read(generateProvider).params.model);
 
-  /// 新出现的图像生成异常弹一次顶部提示;当前是 Anima / Krea 时不弹。
+  /// 新出现的图像生成异常弹一次顶部提示;当前画布型号不受支持时不弹。
   void _remindNaiStatus() {
     if (!mounted || _genErrorPending || !_naiModel) return;
     final status = ref.read(naiStatusProvider.notifier);
@@ -208,21 +190,6 @@ class _AppShellState extends ConsumerState<AppShell>
   }
 
   late final AppLifecycleListener _life;
-
-  /// bot 模式下 `/ws/bot` 前台常驻;不是 bot 模式或没会话就停掉。
-  Future<void> _syncBotSocket() async {
-    try {
-      final mode = await ref.read(authModeProvider.future);
-      final session = await ref.read(botSessionProvider.future);
-      final base = await ref.read(backendBaseProvider.future);
-      if (!mounted) return;
-      if (mode == AuthMode.bot && session != null && base.isNotEmpty) {
-        BotSocket.instance.warm(base, session.sessionId, resident: true);
-      } else {
-        BotSocket.instance.stop();
-      }
-    } catch (_) {}
-  }
 
   /// 冷启动的两个弹窗:浮卡介绍(只弹一次)、静默查更新(24h 节流),
   /// 前一个关掉再弹下一个。
@@ -322,8 +289,7 @@ class _AppShellState extends ConsumerState<AppShell>
 
     ref.listen(naiStatusProvider, (_, _) => _remindNaiStatus());
 
-    // 生成侧非致命提醒(LoRA 超上限被丢弃等):图照常出,但得说一声,
-    // 否则用户对着一个根本没生效的 LoRA 查半天。
+    // 每条生成提示只显示一次。
     ref.listen<String?>(genNoticeProvider, (prev, next) {
       if (next == null || next.isEmpty) return;
       hintSnack(context, next, icon: Icons.info_outline);

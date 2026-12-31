@@ -654,7 +654,7 @@ final class DocumentExportBridge: NSObject, UIDocumentPickerDelegate,
 
 /// 后台收尾时间(Dart 侧 `BackgroundTask`)与持续处理任务(Dart 侧 `ContinuedWork`)。
 ///
-/// **收尾**:切走 App 后系统几秒内就挂起进程,在途的出图流 / WebSocket 当场断掉。
+/// **收尾**:切走 App 后系统几秒内就挂起进程,在途的出图流 当场断掉。
 /// 每条在跑的任务各申请一段(begin 返回编号,end 交还),系统给的时间用完前由
 /// expirationHandler 自动交还 —— 不交还的话系统会直接杀掉进程。
 ///

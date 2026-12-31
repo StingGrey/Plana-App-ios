@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/store/ui_prefs.dart';
 import '../../editor/editor_models.dart' show outputOf;
-import '../../inspiration/public_tags.dart';
 import '../../inspiration/tag_editor_page.dart';
 import '../../inspiration/tag_library.dart';
 import '../../inspiration/tag_models.dart';
@@ -161,7 +160,7 @@ Future<bool> saveSectionsToLibrary(
   if (!anchor.mounted) return false;
   final cats = panelTagCats(lib);
   if (cats.isEmpty) return false;
-  final known = _knownEntries(ref, lib);
+  final known = lib.entries;
   final effective = [
     for (final s in sections)
       if (sectionSaveText(s, mainPrompt) case final t
@@ -185,7 +184,7 @@ Future<bool> saveSectionsToLibrary(
     return true;
   }
   final code = cat == TagCategory.artist
-      ? suggestArtistCode(_artistNames(ref, lib))
+      ? suggestArtistCode({for (final e in lib.of(TagCategory.artist)) e.name})
       : null;
   unawaited(
     nav.push(
@@ -206,19 +205,3 @@ Future<bool> saveSectionsToLibrary(
   );
   return true;
 }
-
-/// 分区来源条目(按 id 认分类和默认名):本地库和公共库。
-List<TagEntry> _knownEntries(WidgetRef ref, TagLibraryState lib) => [
-  ...lib.entries,
-  ...?ref.read(publicTagsProvider(TagCategory.character)).value,
-  ...?ref.read(publicTagsProvider(TagCategory.artist)).value,
-];
-
-/// 画风编号要避开的名字:本地和公共库(公共库没拉到就只看本地,同新建页的「编号」)。
-Set<String> _artistNames(WidgetRef ref, TagLibraryState lib) => {
-  for (final e in lib.of(TagCategory.artist)) e.name,
-  for (final e
-      in ref.read(publicTagsProvider(TagCategory.artist)).value ??
-          const <TagEntry>[])
-    e.name,
-};

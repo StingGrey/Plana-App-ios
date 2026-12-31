@@ -152,21 +152,6 @@ class CanvasWorkspaceNotifier extends Notifier<CanvasWorkspace> {
       ? p.flattenSections()
       : p;
 
-  /// 在每张画布挂着和收起来的 LoRA 上做 [change](见 [CanvasPrompts.changeLoras]),
-  /// 返回有没有改到。LoRA 下载要几分钟,装好时发起的那张可能已经不是当前画布。
-  bool changeLoras(List<ActiveLora>? Function(List<ActiveLora>) change) {
-    var hit = false;
-    for (final c in [...state.canvases]) {
-      updatePrompts(c.id, (p) {
-        final next = p.changeLoras(change);
-        if (next == null) return p;
-        hit = true;
-        return next;
-      });
-    }
-    return hit;
-  }
-
   /// 灵感页「清除并添加」(见 UiPrefs.inspirationReplace):先清空正向提示词和
   /// 分区(同卡头「清空」),返回撤销 —— 清空**连同随后写进去的内容**一起撤,
   /// 整份放回清空前那一刻(见 [undoWrite])。
@@ -191,7 +176,7 @@ class CanvasWorkspaceNotifier extends Notifier<CanvasWorkspace> {
   }
 
   /// 新建并切过去。空白画布只沿用当前的提示词预设、出图参数(含重绘放大)、
-  /// Vibe 强度归一开关和风格参考强度;词、分区、角色、参考图、LoRA、底图与
+  /// Vibe 强度归一开关;词、分区、角色、参考图、底图与
   /// 重绘都清空。
   /// 复制则带上整组。
   String create({bool duplicate = false}) {
@@ -204,7 +189,6 @@ class CanvasWorkspaceNotifier extends Notifier<CanvasWorkspace> {
             promptPresetId: current.promptPresetId,
             sampling: current.sampling,
             normalizeVibe: current.normalizeVibe,
-            kreaStyleRefWeight: current.kreaStyleRefWeight,
           );
     final name = duplicate ? _copyName(state.active.name) : _blankName();
     state = state.copyWith(

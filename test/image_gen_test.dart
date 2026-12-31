@@ -42,7 +42,6 @@ const _gemini = CustomEndpoint(
 final _png = base64Encode([0x89, 0x50, 0x4E, 0x47, 1, 2, 3]);
 
 const _json = {'content-type': 'application/json; charset=utf-8'};
-const _sse = {'content-type': 'text/event-stream; charset=utf-8'};
 
 ImageGenInput _input({
   List<LlmImage> images = const [],
@@ -212,29 +211,12 @@ void main() {
       expect(c.read(draftImagesProvider), isEmpty);
     });
 
-    test('各模型能选的档:后端按下发的,OpenAI 只有三种比例,Gemini 全开', () {
-      final plana = parsePlanaImageChannels({
-        'channels': [
-          {
-            'key': 'big_gpt',
-            'name': 'GPT Image 2.6',
-            'sizes': ['2K', '4K', '8K'],
-            'aspects': ['21:9', '1:1', 'wide'],
-          },
-          // 老后端不报分辨率和比例
-          {'key': 'doubao', 'name': 'Seedream 5.5'},
-        ],
-        'authorized': true,
-      });
-      final all = imageModelChoices(plana, const [_openai, _gemini]);
-      expect(all[0].sizes, ['2K', '4K']);
-      expect(all[0].aspects, ['21:9', '1:1']);
-      expect(all[1].sizes, isEmpty);
+    test('OpenAI 只有三种比例，Gemini 全开', () {
+      final all = imageModelChoices(const [_openai, _gemini]);
+      expect(all[0].sizes, isEmpty);
+      expect(all[0].aspects, ['1:1', '2:3', '3:2']);
+      expect(all[1].sizes, kImageSizes);
       expect(all[1].aspects, kImageAspects);
-      expect(all[2].sizes, isEmpty);
-      expect(all[2].aspects, ['1:1', '2:3', '3:2']);
-      expect(all[3].sizes, kImageSizes);
-      expect(all[3].aspects, kImageAspects);
     });
   });
 
@@ -251,59 +233,17 @@ void main() {
       expect(_openai.copyWith(apiKey: '').canDraw, isFalse);
     });
 
-    test('后端渠道带近况;认不出的、接口里的模型都是 unknown', () {
-      final plana = parsePlanaImageChannels({
-        'channels': [
-          {'key': 'big_gpt', 'name': 'GPT Image 2.6', 'health': 'down'},
-          {'key': 'doubao', 'name': 'Seedream 5.5', 'health': 'flaky'},
-        ],
-        'authorized': true,
-      });
-      expect(imageModelChoices(plana, const [_openai]).map((c) => c.health), [
-        ModelHealth.down,
-        ModelHealth.unknown,
-        ModelHealth.unknown,
-      ]);
-    });
-
-    test('后端渠道在前、接口的在后;没授权的后端渠道用不了', () {
-      final plana = parsePlanaImageChannels({
-        'channels': [
-          // 显示后端给的显示名,不显示实际模型 id
-          {
-            'key': 'big_gpt',
-            'name': 'GPT Image 2.6',
-            'model': 'GPT Image 2.5 Sunburst',
-          },
-          {'key': 'doubao', 'name': 'Seedream 5.5'},
-        ],
-        'authorized': true,
-      });
-      expect(plana.channels.map((c) => c.name), [
-        'GPT Image 2.6',
-        'Seedream 5.5',
-      ]);
-      final all = imageModelChoices(plana, const [_openai, _gemini]);
+    test('只列出来自已配置接口的图像模型', () {
+      final all = imageModelChoices(const [_openai, _gemini]);
       expect(all.map((c) => c.key), [
-        'plana:big_gpt',
-        'plana:doubao',
         'custom:o/gpt-image-1',
         'custom:g/gemini-image',
       ]);
-      expect(imageModelOf(all, 'custom:g/gemini-image')!.endpoint!.id, 'g');
+      expect(imageModelOf(all, 'custom:g/gemini-image')!.endpoint.id, 'g');
       expect(imageModelOf(all, 'custom:g/old'), isNull);
-
-      final anon = imageModelChoices(
-        (channels: plana.channels, authorized: false),
-        const [_openai],
-      );
-      expect(anon.first.available, isFalse);
-      expect(imageModelOf(anon, 'plana:big_gpt'), isNull);
-      expect(imageModelOf(anon, 'custom:o/gpt-image-1'), isNotNull);
     });
 
     test('选中图像模型存在助手模型的偏好里,带 image: 前缀', () {
-      expect(imageChoiceKeyOf('image:plana:big_gpt'), 'plana:big_gpt');
       expect(
         imageChoiceKeyOf('image:custom:o/gpt-image-1'),
         'custom:o/gpt-image-1',
@@ -314,50 +254,6 @@ void main() {
   });
 
   group('出图接口', () {
-    test('后端渠道:SSE 收图,error 给原因', () async {
-      late http.Request seen;
-      final ok = MockClient((r) async {
-        seen = r;
-        return http.Response(
-          ': open\n\n: ping\n\nevent: final\ndata: ${jsonEncode({'image': _png, 'mime': 'image/png'})}\n\n',
-          200,
-          headers: _sse,
-        );
-      });
-      final c = PlanaImageClient(
-        baseUrl: 'https://plana.test',
-        sessionId: 'sid',
-        channel: 'big_gpt',
-      );
-      final bytes = await c.generate(
-        _input(
-          images: [(mime: 'image/png', data: _png)],
-          size: '4K',
-          aspect: '16:9',
-        ),
-        client: ok,
-      );
-      expect(bytes.take(4), [0x89, 0x50, 0x4E, 0x47]);
-      expect(seen.url.toString(), 'https://plana.test/api/agent/image');
-      expect(seen.headers['Authorization'], 'Bearer sid');
-      expect(jsonDecode(seen.body), {
-        'channel': 'big_gpt',
-        'prompt': '画猫',
-        'images': ['data:image/png;base64,$_png'],
-        'aspect': '16:9',
-        'size': '4K',
-      });
-
-      final err = MockClient(
-        (_) async => http.Response(
-          'event: error\ndata: {"message": "今日额度已用完"}\n\n',
-          200,
-          headers: _sse,
-        ),
-      );
-      await expectLater(c.generate(_input(), client: err), _fails('今日额度已用完'));
-    });
-
     test('OpenAI:没参考图走 generations', () async {
       late http.Request seen;
       final mock = MockClient((r) async {

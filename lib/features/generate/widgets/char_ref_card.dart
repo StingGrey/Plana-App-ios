@@ -445,7 +445,7 @@ class _PreferOutfitRowState extends State<_PreferOutfitRow> {
   }
 }
 
-/// 主模式分段选择器样式(与 hires_card 对齐:占满卡宽、4 项并排不折行)。
+/// 主模式分段选择器样式(占满卡宽、4 项并排不折行)。
 const _modeSegStyle = ButtonStyle(
   textStyle: WidgetStatePropertyAll(
     TextStyle(fontSize: 12, fontWeight: FontWeight.w600),

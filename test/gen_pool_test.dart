@@ -7,11 +7,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:plana_app/core/auth/auth_mode.dart';
 import 'package:plana_app/core/auth/nai_keys.dart';
 import 'package:plana_app/core/store/app_stores.dart';
 import 'package:plana_app/features/generate/gen_jobs.dart';
 import 'package:plana_app/features/generate/generation_controller.dart';
+import 'package:plana_app/features/generate/models.dart';
 
 GenJob _job(String id, {int seq = 0, GenJobKind kind = GenJobKind.normal}) =>
     GenJob(
@@ -26,15 +26,11 @@ GenJob _job(String id, {int seq = 0, GenJobKind kind = GenJobKind.normal}) =>
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  ProviderContainer makeContainer({
-    AuthMode mode = AuthMode.token,
-    List<String> keys = const [],
-  }) {
+  ProviderContainer makeContainer({List<String> keys = const []}) {
     final stores = AppStores.ephemeral();
     final c = ProviderContainer(
       overrides: [
         appStoresProvider.overrideWithValue(stores),
-        authModeProvider.overrideWith(() => _FakeAuthMode(mode)),
         // 闸门读的是**存储**那份(要看每把的开关),不是派生出来的字符串列表
         naiKeysStoreProvider.overrideWith(() => _FakeKeys(keys)),
       ],
@@ -71,14 +67,6 @@ void main() {
     expect(_job('a').copyWith(step: 99, total: 28).progress, 1.0); // 钳到 1
   });
 
-  test('bot 模式并发固定 5', () async {
-    final c = makeContainer(mode: AuthMode.bot);
-    expect(
-      await c.read(generationProvider.notifier).concurrency(),
-      kMaxRunningBot,
-    );
-  });
-
   test('直连并发 = 已存 Key 数(每条任务独占一把)', () async {
     // 今天只存一把 → 1,即直连仍是一次一张,与并行前行为一致
     final one = makeContainer(keys: ['pst-a']);
@@ -106,6 +94,18 @@ void main() {
     expect(c.read(genStatusProvider).noToken, isTrue);
   });
 
+  test('旧画布中的停用型号不会被替换为收费的直连请求', () async {
+    final c = makeContainer(keys: ['saved']);
+    final old = GenerateState.initial().copyWith(
+      params: const GenParams(model: 'Discontinued Model'),
+    );
+    final outcome = await c
+        .read(generationProvider.notifier)
+        .generate(using: old);
+    expect(outcome, GenOutcome.notCharged);
+    expect(c.read(generationProvider).jobs, isEmpty);
+    expect(c.read(generationProvider).error, contains('NovelAI'));
+  });
   test('画布跟随:select 切换,cancelJob 认不出的 id 不炸', () {
     final c = makeContainer();
     final n = c.read(generationProvider.notifier);
@@ -134,13 +134,4 @@ class _FakeKeys extends NaiKeysNotifier {
   Future<List<NaiKey>> build() async => [
     for (var i = 0; i < tokens.length; i++) NaiKey(id: 'k$i', token: tokens[i]),
   ];
-}
-
-class _FakeAuthMode extends AuthModeNotifier {
-  _FakeAuthMode(this.mode);
-
-  final AuthMode mode;
-
-  @override
-  Future<AuthMode?> build() async => mode;
 }

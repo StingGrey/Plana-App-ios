@@ -7,29 +7,25 @@
 /// 分档是模型自带的属性,不是另一份名单,所以上新模型只改 [kArtistModels] 一行。
 ///
 /// ⚠ [ArtistModelDef.id] 必须与 web `tag-manager/artistModels.ts` **逐字一致** ——
-/// 这个字段会随画师串上公共库、也会进云备份,两端对不上就等于互相看不懂。
+/// 这个字段会随画师串进入备份,两端对不上就等于互相看不懂。
 /// 展示名用 app 自己的叫法(与出图侧下拉一致),那个不参与互通。
 library;
 
 import '../../l10n/l10n.dart';
 
-enum ArtistModelGroup { naiV5, naiV4, anima, krea }
+enum ArtistModelGroup { naiV5, naiV4 }
 
 extension ArtistModelGroupX on ArtistModelGroup {
   /// 角标上的短名。
   String get label => switch (this) {
     ArtistModelGroup.naiV5 => 'NAI 5',
     ArtistModelGroup.naiV4 => 'NAI 4',
-    ArtistModelGroup.anima => 'Anima',
-    ArtistModelGroup.krea => 'Krea',
   };
 
   /// 筛选行里的名字,可以写得长一点。
   String get filterLabel => switch (this) {
     ArtistModelGroup.naiV5 => 'NAI 5',
     ArtistModelGroup.naiV4 => 'NAI 4 / 4.5',
-    ArtistModelGroup.anima => 'Anima',
-    ArtistModelGroup.krea => 'Krea 2',
   };
 }
 
@@ -75,22 +71,6 @@ const kArtistModels = <ArtistModelDef>[
     'V4 Curated',
     ArtistModelGroup.naiV4,
   ),
-  ArtistModelDef('anima-turbo', 'Anima Turbo', 'Turbo', ArtistModelGroup.anima),
-  ArtistModelDef(
-    'anima-aesthetic',
-    'Anima Aesthetic',
-    'Aesthetic',
-    ArtistModelGroup.anima,
-  ),
-  ArtistModelDef('anima-base', 'Anima Base', 'Base', ArtistModelGroup.anima),
-  ArtistModelDef(
-    'anima-beta',
-    'Anima 2.9B Beta',
-    '2.9B Beta',
-    ArtistModelGroup.anima,
-  ),
-  ArtistModelDef('krea-turbo', 'Krea 2 Turbo', 'Turbo', ArtistModelGroup.krea),
-  ArtistModelDef('krea-raw', 'Krea 2 Raw', 'Raw', ArtistModelGroup.krea),
 ];
 
 /// 一条画风没标注任何模型时的说法。老数据(没有 models 字段)天然落在这一档。

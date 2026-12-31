@@ -11,49 +11,39 @@ import '../../core/store/prefs_store.dart';
 /// 现算，记了反而出错：
 ///   · `_usePrompt` / `_useNegative` —— 这张图有没有那段文本
 ///   · `_convertPrompt`              —— 源是不是 a1111 语法、目标是不是 NAI
-///   · 角色 / Vibe / LoRA 的勾选下标 —— 逐图不同，下标本身就没有跨图含义
 ///
-/// 参数项（模型/分辨率/Steps/CFG…）按**标题**存，不按字段名：三类模型
-/// （NAI / anima / krea）各有一套字段，标题是它们之间唯一稳定的键。默认缺省
-/// 即「勾上」，所以首次使用与改动前的行为完全一致。
+/// 按标题保存生成设置，缺省时默认选中。
 class ImportPrefs {
   const ImportPrefs({
     this.presetImport = true,
     this.charImport = true,
     this.vibeImport = true,
-    this.loraImport = true,
     this.promptAppend = false,
     this.charAppend = false,
     this.vibeAppend = false,
-    this.loraAppend = false,
     this.useSeed = false,
     this.settings = const {},
     this.sectionExpanded = true,
     this.charExpanded = true,
     this.vibeExpanded = true,
     this.settingsExpanded = true,
-    this.loraExpanded = true,
   });
 
   /// 提示词预设:true=档位切成图里那一档,false=档位不动。
   final bool presetImport;
 
-  /// 角色 / Vibe / LoRA **这一整类要不要导**。
   ///
   /// 逐行的勾选下标不记(那是逐图的,跨图没有含义),但「整区全不勾」是个明确的
   /// 偏好——用户点区头的全选框清空,意思是「这类东西我不导」,下次开面板不该
   /// 又给他勾满。所以只记这一位:true=按老规矩预勾,false=整区留空。
   final bool charImport;
   final bool vibeImport;
-  final bool loraImport;
 
   /// 主提示词:false=完全覆盖,true=新建分区。
   final bool promptAppend;
 
-  /// 角色 / Vibe / LoRA:false=完全覆盖,true=额外添加。
   final bool charAppend;
   final bool vibeAppend;
-  final bool loraAppend;
 
   /// 种子。默认 false —— 大多数人导入是想复现风格而不是复现同一张图。
   final bool useSeed;
@@ -67,58 +57,48 @@ class ImportPrefs {
   final bool charExpanded;
   final bool vibeExpanded;
   final bool settingsExpanded;
-  final bool loraExpanded;
 
   ImportPrefs copyWith({
     bool? presetImport,
     bool? charImport,
     bool? vibeImport,
-    bool? loraImport,
     bool? promptAppend,
     bool? charAppend,
     bool? vibeAppend,
-    bool? loraAppend,
     bool? useSeed,
     Map<String, bool>? settings,
     bool? sectionExpanded,
     bool? charExpanded,
     bool? vibeExpanded,
     bool? settingsExpanded,
-    bool? loraExpanded,
   }) => ImportPrefs(
     presetImport: presetImport ?? this.presetImport,
     charImport: charImport ?? this.charImport,
     vibeImport: vibeImport ?? this.vibeImport,
-    loraImport: loraImport ?? this.loraImport,
     promptAppend: promptAppend ?? this.promptAppend,
     charAppend: charAppend ?? this.charAppend,
     vibeAppend: vibeAppend ?? this.vibeAppend,
-    loraAppend: loraAppend ?? this.loraAppend,
     useSeed: useSeed ?? this.useSeed,
     settings: settings ?? this.settings,
     sectionExpanded: sectionExpanded ?? this.sectionExpanded,
     charExpanded: charExpanded ?? this.charExpanded,
     vibeExpanded: vibeExpanded ?? this.vibeExpanded,
     settingsExpanded: settingsExpanded ?? this.settingsExpanded,
-    loraExpanded: loraExpanded ?? this.loraExpanded,
   );
 
   Map<String, dynamic> toJson() => {
     'presetImport': presetImport,
     'charImport': charImport,
     'vibeImport': vibeImport,
-    'loraImport': loraImport,
     'promptAppend': promptAppend,
     'charAppend': charAppend,
     'vibeAppend': vibeAppend,
-    'loraAppend': loraAppend,
     'useSeed': useSeed,
     'settings': settings,
     'sectionExpanded': sectionExpanded,
     'charExpanded': charExpanded,
     'vibeExpanded': vibeExpanded,
     'settingsExpanded': settingsExpanded,
-    'loraExpanded': loraExpanded,
   };
 
   /// 逐项容错:任何一项类型不对就退回默认,不因为一个坏字段丢掉整份偏好。
@@ -129,11 +109,9 @@ class ImportPrefs {
       presetImport: b('presetImport', true),
       charImport: b('charImport', true),
       vibeImport: b('vibeImport', true),
-      loraImport: b('loraImport', true),
       promptAppend: b('promptAppend', false),
       charAppend: b('charAppend', false),
       vibeAppend: b('vibeAppend', false),
-      loraAppend: b('loraAppend', false),
       useSeed: b('useSeed', false),
       settings: raw is Map
           ? {
@@ -145,7 +123,6 @@ class ImportPrefs {
       charExpanded: b('charExpanded', true),
       vibeExpanded: b('vibeExpanded', true),
       settingsExpanded: b('settingsExpanded', true),
-      loraExpanded: b('loraExpanded', true),
     );
   }
 }

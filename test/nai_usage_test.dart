@@ -11,13 +11,11 @@ void main() {
     double pct = 50,
     bool neg = false,
     int secs = 0,
-    int n = 1,
     double extra = 0,
   }) => (
     percent: pct,
     isNegative: neg,
     secondsToNextPct: secs,
-    accounts: n,
     purchasedPercent: extra,
   );
 
@@ -38,13 +36,6 @@ void main() {
       expect(v.percent, 87.4);
       expect(v.isNegative, isFalse);
       expect(v.secondsToNextPct, 0);
-      expect(v.accounts, 1); // 直连响应没这个字段,单号
-    });
-
-    test('accounts 来自 bot 线的合并块;不合法的值兜到 1', () {
-      expect(parseNaiUsage(const {'percent': 60, 'accounts': 3})!.accounts, 3);
-      expect(parseNaiUsage(const {'percent': 60, 'accounts': 0})!.accounts, 1);
-      expect(parseNaiUsage(const {'percent': 60, 'accounts': -2})!.accounts, 1);
     });
 
     test('整数 percent 收成 double', () {
@@ -115,14 +106,6 @@ void main() {
       expect(u(pct: 42, neg: true).batteryPct, 0);
     });
 
-    test('多号:读数是**相加**,不是平均 —— 满值也跟着涨到 100N', () {
-      // 线上那份:5 个号平均 74.8% ⇒ 界面报 374%,而不是 74%
-      expect(u(pct: 74.8, n: 5).fullPct, 500);
-      expect(u(pct: 74.8, n: 5).batteryPct, closeTo(374, 1e-9));
-      // 满仓 2 号 = 200%,不能夹到 100
-      expect(u(pct: 100, n: 2).batteryPct, 200);
-    });
-
     test('单号时满值仍是 100(直连线看不出区别)', () {
       expect(u(pct: 60).fullPct, 100);
       expect(u(pct: 60).batteryPct, 60);
@@ -141,12 +124,6 @@ void main() {
 
     test('耗尽时是 0 张,不按 percent 算', () {
       expect(u(pct: 42, neg: true).imagesRemaining, 0);
-    });
-
-    test('多号合并:按合计读数折算(号数已在 batteryPct 里,不再乘一遍)', () {
-      // 三个号平均还剩 60% ⇒ 合计 180% ⇒ 17.3 × 180
-      expect(u(pct: 60, n: 3).imagesRemaining, 3114);
-      expect(u(pct: 60, n: 1).imagesRemaining, 1038);
     });
   });
 
@@ -172,13 +149,6 @@ void main() {
       expect(u(secs: 0).refillPctPerHour, 0);
       expect(u(secs: 0).imagesPerHour, 0);
     });
-
-    test('多号合并:每个号都在各自回充,速率与张数都按号数放大', () {
-      // 速率与读数同口径(都是池子合计),不然「24 小时后到几成」会算错
-      expect(u(secs: 6048, n: 3).refillPctPerHour, closeTo(1.7857, 1e-4));
-      expect(u(secs: 6048, n: 3).imagesPerHour, 31); // 17.3 × 1.7857
-      expect(u(secs: 86400, n: 3).refillPctPerDay, 3.0);
-    });
   });
 
   group('距充满', () {
@@ -187,14 +157,8 @@ void main() {
       expect(u(pct: 90, secs: 86400).daysToFull, closeTo(10, 1e-9));
     });
 
-    test('多号:缺口与速率都按池子合计,算出来仍是同一个天数', () {
-      // 2 号各剩 90% ⇒ 合计 180/200,速率 2%/天 ⇒ 仍是 10 天
-      expect(u(pct: 90, secs: 86400, n: 2).daysToFull, closeTo(10, 1e-9));
-    });
-
     test('满电就是 0 天', () {
       expect(u(pct: 100, secs: 86400).daysToFull, 0);
-      expect(u(pct: 100, secs: 86400, n: 4).daysToFull, 0);
     });
 
     test('不回充时为 null(界面显示「—」)', () {
@@ -210,10 +174,6 @@ void main() {
 
     test('耗尽恒为真,不看 percent', () {
       expect(u(pct: 80, neg: true).isLowOrEmpty, isTrue);
-    });
-
-    test('门槛读单号原值:5 个号各剩 4%(合计 20%)照样算低电量', () {
-      expect(u(pct: 4, n: 5).isLowOrEmpty, isTrue);
     });
   });
 }

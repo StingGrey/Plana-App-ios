@@ -64,18 +64,6 @@ Future<EncodedState> encodeGenerateState(
     });
   }
 
-  final kreaStyleRefs = <Map<String, dynamic>>[];
-  for (final r in s.kreaStyleRefs) {
-    final hash = await putImg(r.image, known: r.imageHash);
-    if (hash == null) continue; // 无图的条目无法参与生成
-    kreaStyleRefs.add({
-      'id': r.id,
-      'name': r.name,
-      'enabled': r.enabled,
-      'image': hash,
-    });
-  }
-
   final i2i = s.img2img;
   final inpaint = s.inpaint;
   final paste = inpaint?.paste;
@@ -112,18 +100,6 @@ Future<EncodedState> encodeGenerateState(
     ],
     'vibes': vibes,
     'charRefs': charRefs,
-    if (s.loras.any((l) => l.pending == null)) 'loras': _encodeLoras(s.loras),
-    // 收起来的另一个底模那份(见 GenerateState.loraMem),没有就整键不写
-    if (s.loraMem.values.any((v) => v.any((l) => l.pending == null)))
-      'loraMem': {
-        for (final e in s.loraMem.entries)
-          if (e.value.any((l) => l.pending == null))
-            e.key: _encodeLoras(e.value),
-      },
-    if (kreaStyleRefs.isNotEmpty) 'kreaStyleRefs': kreaStyleRefs,
-    // 强度无条件写(不跟着图走):同一份 codec 也在存创作页工作区,只在有图时
-    // 存的话,把参考图清空再重启,调好的强度就没了。
-    'kreaStyleRefWeight': s.kreaStyleRefWeight,
     if (i2i != null)
       'img2img': {
         'strength': i2i.strength,
@@ -145,38 +121,7 @@ Future<EncodedState> encodeGenerateState(
       'cfgRescale': p.cfgRescale,
       'normalizeVibe': p.normalizeVibe,
       'loop': p.loop.name,
-      'animaSteps': p.animaSteps,
-      'animaCfg': p.animaCfg,
-      'animaSampler': p.animaSampler,
-      'animaScheduler': p.animaScheduler,
-      'kreaSteps': p.kreaSteps,
-      'kreaCfg': p.kreaCfg,
-      'kreaSampler': p.kreaSampler,
-      'kreaScheduler': p.kreaScheduler,
-      // 各 Modal 档位调过的采样参数(切档来回不丢,见 GenParams.modalMem)。
-      // 没进过任何一档就整键不写,老存档/纯 NAI 用户的档案一个字节都不变。
-      if (p.modalMem.isNotEmpty)
-        'modalMem': {
-          for (final e in p.modalMem.entries)
-            e.key: {
-              'steps': e.value.steps,
-              'cfg': e.value.cfg,
-              'sampler': e.value.sampler,
-              'scheduler': e.value.scheduler,
-            },
-        },
-      'batchCount': p.batchCount,
       'useCoords': p.useCoords,
-      // 整块常驻(不只在 enabled 时写):同一份 codec 也在存创作页工作区,
-      // 只存开着的那份,用户关掉开关重启后调好的倍率/强度就没了。
-      'hires': {
-        'enabled': p.hires.enabled,
-        'scale': p.hires.scale,
-        'denoise': p.hires.denoise,
-        'steps': p.hires.steps,
-        'useModel': p.hires.useModel,
-        'model': p.hires.model.name,
-      },
     },
     'anlas': s.anlas,
     'openPanels': [for (final pn in s.openPanels) pn.name],
@@ -354,34 +299,6 @@ Future<GenerateState> decodeGenerateState(
     }
   }
 
-  final kreaStyleRefs = <KreaStyleRefItem>[];
-  if (j['kreaStyleRefs'] is List) {
-    for (final e in j['kreaStyleRefs'] as List) {
-      if (e is! Map) continue;
-      final id = e['id'];
-      if (id is! String) continue;
-      final hash = e['image'] as String?;
-      final bytes = await img(hash);
-      if (bytes == null) continue; // 无图的风格参考无法参与生成
-      kreaStyleRefs.add(
-        KreaStyleRefItem(
-          id: id,
-          name: e['name'] is String ? e['name'] as String : '',
-          enabled: e['enabled'] != false,
-          image: bytes,
-          imageHash: hash,
-        ),
-      );
-    }
-  }
-
-  final loras = _decodeLoras(j['loras']);
-  final loraMem = <String, List<ActiveLora>>{
-    if (j['loraMem'] is Map)
-      for (final e in (j['loraMem'] as Map).entries)
-        if (e.key is String) e.key as String: _decodeLoras(e.value),
-  }..removeWhere((_, v) => v.isEmpty);
-
   Img2ImgConfig? img2img;
   if (j['img2img'] is Map) {
     final e = j['img2img'] as Map;
@@ -399,45 +316,6 @@ Future<GenerateState> decodeGenerateState(
   var params = const GenParams();
   if (j['params'] is Map) {
     final e = j['params'] as Map;
-    var hires = params.hires;
-    if (e['hires'] is Map) {
-      final he = e['hires'] as Map;
-      hires = HiresConfig(
-        enabled: he['enabled'] == true,
-        scale: (he['scale'] as num?)?.toDouble() ?? hires.scale,
-        denoise: (he['denoise'] as num?)?.toDouble() ?? hires.denoise,
-        steps: (he['steps'] as num?)?.toInt() ?? hires.steps,
-        // 老存档没这键 → 默认「先超分后重绘」(与新建时一致)
-        useModel: he['useModel'] != false,
-        model: _enumByName(HiresUpscaler.values, he['model']) ?? hires.model,
-      );
-    }
-    // 档位记忆:四个字段缺一条就整条丢掉(回落该档官方配方)—— 半套参数还原
-    // 出去是 sampler 传空串给服务端,那比忘掉这一档难查得多。
-    final modalMem = <String, ModalSampling>{};
-    if (e['modalMem'] is Map) {
-      for (final me in (e['modalMem'] as Map).entries) {
-        final k = me.key;
-        final v = me.value;
-        if (k is! String || v is! Map) continue;
-        final steps = (v['steps'] as num?)?.toInt();
-        final cfg = (v['cfg'] as num?)?.toDouble();
-        final sampler = v['sampler'];
-        final scheduler = v['scheduler'];
-        if (steps == null ||
-            cfg == null ||
-            sampler is! String ||
-            scheduler is! String) {
-          continue;
-        }
-        modalMem[k] = (
-          steps: steps,
-          cfg: cfg,
-          sampler: sampler,
-          scheduler: scheduler,
-        );
-      }
-    }
     params = GenParams(
       model: e['model'] is String ? e['model'] as String : params.model,
       width: (e['width'] as num?)?.toInt() ?? params.width,
@@ -454,30 +332,6 @@ Future<GenerateState> decodeGenerateState(
       // 老存档没这个键 → 默认开(与此前恒开的行为一致)
       normalizeVibe: e['normalizeVibe'] != false,
       loop: _enumByName(LoopCount.values, e['loop']) ?? LoopCount.x8,
-      animaSteps: (e['animaSteps'] as num?)?.toInt() ?? params.animaSteps,
-      animaCfg: (e['animaCfg'] as num?)?.toDouble() ?? params.animaCfg,
-      animaSampler: e['animaSampler'] is String
-          ? e['animaSampler'] as String
-          : params.animaSampler,
-      animaScheduler: e['animaScheduler'] is String
-          ? e['animaScheduler'] as String
-          : params.animaScheduler,
-      kreaSteps: (e['kreaSteps'] as num?)?.toInt() ?? params.kreaSteps,
-      kreaCfg: (e['kreaCfg'] as num?)?.toDouble() ?? params.kreaCfg,
-      // 2026-08-10 开放采样器之前存下的记录没有这两键,回落到默认的官方配方
-      kreaSampler: e['kreaSampler'] is String
-          ? e['kreaSampler'] as String
-          : params.kreaSampler,
-      kreaScheduler: e['kreaScheduler'] is String
-          ? e['kreaScheduler'] as String
-          : params.kreaScheduler,
-      // 老记录没这键 → 1 张(与此前恒为单张的行为一致)。夹一遍范围:
-      // 服务端上限降下来的话,存档里那个 4 不该把新的限制绕过去。
-      batchCount: ((e['batchCount'] as num?)?.toInt() ?? params.batchCount)
-          .clamp(1, kBatchMax),
-      hires: hires,
-      modalMem: modalMem,
-      // 老存档没这个键 → 下面 _migrateLegacyPositions 决定给 true 还是 false
       useCoords: e['useCoords'] as bool? ?? params.useCoords,
     );
   }
@@ -567,60 +421,8 @@ Future<GenerateState> decodeGenerateState(
     params: params,
     anlas: (j['anlas'] as num?)?.toInt() ?? 0,
     openPanels: openPanels,
-    loras: loras,
-    loraMem: loraMem,
-    kreaStyleRefs: kreaStyleRefs,
-    kreaStyleRefWeight: (j['kreaStyleRefWeight'] as num?)?.toDouble() ?? 1.0,
     inpaint: inpaint,
   );
-}
-
-/// LoRA 无图片字节(previewUrl 是远端直链),整条直接进 JSON。
-/// 下载中的占位条不入存档:安装队列在内存里,重启就没了,存回来只会是一条
-/// 永远停在「排队中」、还悄悄不参与生成的僵尸条目。
-List<Map<String, dynamic>> _encodeLoras(List<ActiveLora> loras) => [
-  for (final l in loras)
-    if (l.pending == null)
-      {
-        'name': l.name,
-        'displayName': l.displayName,
-        'weight': l.weight,
-        'enabled': l.enabled,
-        if (l.clipWeight != null) 'clipWeight': l.clipWeight,
-        if (l.hasTe != null) 'hasTe': l.hasTe,
-        'triggerWords': l.triggerWords,
-        if (l.previewUrl.isNotEmpty) 'previewUrl': l.previewUrl,
-        'type': l.type,
-      },
-];
-
-List<ActiveLora> _decodeLoras(Object? raw) {
-  if (raw is! List) return const [];
-  return [
-    for (final e in raw)
-      if (e is Map && e['name'] is String && (e['name'] as String).isNotEmpty)
-        ActiveLora(
-          name: e['name'] as String,
-          displayName: e['displayName'] is String
-              ? e['displayName'] as String
-              : e['name'] as String,
-          weight: (e['weight'] as num?)?.toDouble() ?? 0.8,
-          enabled: e['enabled'] != false,
-          clipWeight: (e['clipWeight'] as num?)
-              ?.toDouble(), // 缺省 null=跟随 weight
-          hasTe: e['hasTe'] is bool ? e['hasTe'] as bool : null,
-          triggerWords: e['triggerWords'] is List
-              ? [
-                  for (final t in e['triggerWords'] as List)
-                    if (t is String && t.isNotEmpty) t,
-                ]
-              : const [],
-          previewUrl: e['previewUrl'] is String
-              ? e['previewUrl'] as String
-              : '',
-          type: e['type'] is String ? e['type'] as String : 'concept',
-        ),
-  ];
 }
 
 List<Map<String, dynamic>> encodeSections(List<PromptSection> sections) => [

@@ -10,6 +10,9 @@ class AppLocalizationsJa extends AppLocalizations {
   AppLocalizationsJa([String locale = 'ja']) : super(locale);
 
   @override
+  String get chooseNaiModel => 'このモデルは利用できません。先に NovelAI モデルを選択してください。';
+
+  @override
   String get language => '言語';
 
   @override
@@ -98,9 +101,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get paramSampler => 'サンプラー';
-
-  @override
-  String get paramScheduler => 'ノイズ設定';
 
   @override
   String get paramNoiseSchedule => 'ノイズ設定';
@@ -371,9 +371,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String paramUnsupported(String model, String param) {
     return '$model 不支持「$param」';
   }
-
-  @override
-  String get batchLockedHires => '重绘放大开着时只能出 1 张:二段采样要按放大后的尺寸再跑一遍,显存吃不下一批。';
 
   @override
   String get refDisable => '停用此参考图';
@@ -1041,11 +1038,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get nai5Quota => 'NAI 5 额度';
 
   @override
-  String nai5QuotaAccounts(int n) {
-    return 'NAI 5 额度 · $n 号';
-  }
-
-  @override
   String get notProvided => '接口未下发';
 
   @override
@@ -1075,16 +1067,6 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String aboutDays(String n) {
     return '约 $n 天';
-  }
-
-  @override
-  String switchedToModel(String model) {
-    return '已切换到 $model 模型';
-  }
-
-  @override
-  String moduleOfProvider(String module, String provider) {
-    return '「$module」是 $provider 的功能';
   }
 
   @override
@@ -1160,22 +1142,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String promptOnlyUnknown(String source) {
     return '$source 图片在本机没有对应的模型,只能导入提示词。';
   }
-
-  @override
-  String partialCrossModel(String other, String current) {
-    return '这张图用的是 $other 的模型,当前为 $current,仅能导入部分参数';
-  }
-
-  @override
-  String get partialUnknown => '这张图用的模型本机没有,仅能导入部分参数';
-
-  @override
-  String foreignModel(String other) {
-    return '这张图用的是 $other 的模型';
-  }
-
-  @override
-  String get notLocalModel => '不是本机支持的模型';
 
   @override
   String get presetNeedPrompt => '需要先勾选正向或负向提示词';
@@ -1838,9 +1804,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get alreadyInGenerate => '已在生成面板中';
 
   @override
-  String get notAvailableYet => 'まだ利用できません';
-
-  @override
   String get vibeManager => 'Vibe 管理器';
 
   @override
@@ -1851,14 +1814,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get searchNameOrTag => '搜索名称或标签…';
-
-  @override
-  String localCount(int n) {
-    return '本地 · $n';
-  }
-
-  @override
-  String get publicLibrary => '公共库';
 
   @override
   String get all => '全部';
@@ -1876,9 +1831,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get tapPlusToImport => '点击右上角 + 导入';
 
   @override
-  String get publicVibeUnavailable => '公共 Vibe 库暂未开放';
-
-  @override
   String get bundle => '打包';
 
   @override
@@ -1894,9 +1846,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get editTags => '编辑标签';
-
-  @override
-  String get publishToPublic => '发布到公共';
 
   @override
   String get export => '导出';
@@ -2240,13 +2189,13 @@ class AppLocalizationsJa extends AppLocalizations {
   String get accountAccess => '账号与接入';
 
   @override
-  String get accountAccessSub => 'Token 与 Bot 授权';
+  String get accountAccessSub => 'NovelAI 令牌与第三方接口';
 
   @override
   String get stats => '统计';
 
   @override
-  String get statsSub => '用量 · 钱包 · 全平台统计';
+  String get statsSub => '本机用量与图库统计';
 
   @override
   String get promptPresetsSub => '正负面提示词模板';
@@ -2785,21 +2734,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get statusSaved => '已保存';
 
   @override
-  String get genMethod => '生成方式';
-
-  @override
-  String get directToken => 'API Token';
-
-  @override
-  String get useBotAccount => '使用 Bot 账户';
-
-  @override
-  String get tokenMissing => '尚未保存 Token,当前无法生成';
-
-  @override
-  String get useOwnAccount => '使用你的 NovelAI 账户生成图片';
-
-  @override
   String get notSubscribed => '未订阅';
 
   @override
@@ -3025,15 +2959,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get channelDoneDesc => '出图 / 队列 / 循环结束时提醒一次';
-
-  @override
-  String get cloudBackup => 'Plana 云端';
-
-  @override
-  String get backupToCloud => '备份到 Plana 云端';
-
-  @override
-  String get restoreFromCloud => '从 Plana 云端恢复';
 
   @override
   String get selectBackupFile => '选择备份文件';
@@ -3327,7 +3252,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get helpSeedBody =>
-      '随机种子，决定初始噪声。\n相同种子 + 相同参数 → 基本一致的画面\n适合微调时锁定构图。\n留空 → 每次随机生成不同结果\n💡 sampler 本身有微小随机性，相同种子也可能存在细微差别\n💡 NAI / Anima / Krea 三者的 seed 互不通用，与外部 Stable Diffusion 也不通用';
+      '随机种子，决定初始噪声。\n相同种子 + 相同参数 → 基本一致的画面\n适合微调时锁定构图。\n留空 → 每次随机生成不同结果\n💡 sampler 本身有微小随机性，相同种子也可能存在细微差别';
 
   @override
   String get helpCfgRescaleTitle => 'CFG 引导修正系数 (Rescale)';
@@ -4210,12 +4135,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get useCurrent => '换成当前';
 
   @override
-  String get saveLocal => '保存到本地';
-
-  @override
-  String get saveAndPublish => '保存并发布';
-
-  @override
   String get saveChanges => '保存修改';
 
   @override
@@ -4302,9 +4221,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String savedInCat(String cat) {
     return '收藏的$cat';
   }
-
-  @override
-  String get publicLibUnavailable => '公共库暂未开放';
 
   @override
   String get viewPrompt => '查看提示词';
@@ -4594,27 +4510,6 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get scopeMine => '我的';
-
-  @override
-  String scopeMineN(int n) {
-    return '我的 · $n';
-  }
-
-  @override
-  String scopePublicShortN(int n) {
-    return '公共 $n';
-  }
-
-  @override
-  String get scopePublicShort => '公共';
-
-  @override
-  String scopePublicN(int n) {
-    return '公共库 · $n';
-  }
-
-  @override
   String get manageTagPool => '标签池管理';
 
   @override
@@ -4757,15 +4652,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String todayHour(String h) {
     return '今天 $h:00';
   }
-
-  @override
-  String get dataSource => '数据源';
-
-  @override
-  String get directKey => '直连 Key';
-
-  @override
-  String get botAuth => 'Bot 授权';
 
   @override
   String get rangeToday => '今日';
@@ -4945,12 +4831,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get importClearSections => '清空分区';
 
   @override
-  String get assistantNoModal => 'AI 助手暂不支持 Anima / Krea,去创作页换成 NAI 再来';
-
-  @override
-  String get builtinModelUnavailable => '内置模型暂未开放,先在顶部选一个自定义接口';
-
-  @override
   String get thinking => '思考中';
 
   @override
@@ -5100,17 +4980,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get assistantModelUnsupported => 'AI 助手暂不支持这个模型';
 
   @override
-  String get assistantModelUnsupportedBody =>
-      'Anima 与 Krea 的提示词体系和 NAI 是两套。\n去创作页换成 NAI 4.5 或 5 再来。';
+  String get assistantModelUnsupportedBody => '请在创作页切换到支持的 NovelAI 模型。';
 
   @override
   String get goChangeModel => '去换模型';
 
   @override
-  String get pickEndpointFirst => '还没有可用的模型';
+  String get pickEndpointFirst => '请先选择模型接口';
 
   @override
-  String get builtinUnavailableBody => '先添加一个自己的模型接口';
+  String get endpointSetupHint => '添加或选择自己的接口后，就可以使用 AI 助手。';
 
   @override
   String get selectEndpoint => '选择模型接口';
@@ -5487,12 +5366,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get chatMode => '对话模式';
-
-  @override
-  String get planaBackend => 'Plana Bot';
-
-  @override
-  String get freeModels => '無料モデル';
 
   @override
   String get incompleteTapToFix => '未入力の項目があります。タップして入力';
@@ -6317,9 +6190,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get stPrevNone => '前期なし';
 
   @override
-  String get stPointsSpent => 'Anlas 消費';
-
-  @override
   String get stUnitPts => 'Anlas';
 
   @override
@@ -6390,11 +6260,6 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String stImg2imgShare(String p) {
     return 'img2img / インペイント $p%';
-  }
-
-  @override
-  String stCharRefShare(String p) {
-    return 'キャラ参照 $p%';
   }
 
   @override
@@ -6749,16 +6614,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get noMatchingModels => '一致するモデルがありません';
 
   @override
-  String get modelDegraded => '不安定';
-
-  @override
-  String get modelDown => '利用不可';
-
-  @override
   String get editEndpoint => 'エンドポイントを編集';
-
-  @override
-  String get recommendedBadge => 'おすすめ';
 
   @override
   String get vertexAuthField => '認証';

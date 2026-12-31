@@ -1,8 +1,7 @@
 /// 一轮 AI 对话的调试记录:这一轮发出去了什么、收回来了什么。
 ///
 /// 助手设置里「导出对话记录」导出的就是它:调预设、查「它为什么没照我说的改」。
-/// 两条路都在 app 里跑,模型看到的全在这儿 —— 系统提示全文、消息、每一跳的模型原话、
-/// 工具结果、回灌与重试。后端渠道另外套的外壳在服务端,要看得开服务端的 AGENT_DEBUG_DUMP。
+/// 包含系统提示、每次模型请求的内容、工具结果与重试信息。
 ///
 /// **不记密钥**:自定义接口只记名字、格式、模型和域名。用户带的图只记大小。
 library;
@@ -20,10 +19,8 @@ class AgentTrace {
   /// 开始的时刻(毫秒时间戳)。
   final int startedAt;
 
-  /// [routeBackend] 或 [routeCustom]。
   final String route;
 
-  static const routeBackend = 'backend';
   static const routeCustom = 'custom';
 
   final String userText;
@@ -37,7 +34,7 @@ class AgentTrace {
   /// 失败 / 被停下的原因。null = 正常收尾。
   String? error;
 
-  /// 旧版后端渠道发出去的请求体,只在旧记录里有。
+  /// 旧版记录中保存的请求体。
   Map<String, Object?>? request;
 
   /// 系统提示全文。
@@ -89,7 +86,7 @@ class AgentTrace {
     ];
     final t = AgentTrace(
       startedAt: (j['started_at'] as num?)?.toInt() ?? 0,
-      route: j['route']?.toString() ?? routeBackend,
+      route: j['route']?.toString() ?? '',
       userText: j['user_text']?.toString() ?? '',
       settings: map(j['settings']) ?? const {},
     );
@@ -184,7 +181,7 @@ String renderTraceExport({
         : '失败:${t.error}';
     head(
       '第 ${i + 1} 轮 · ${traceTimestamp(t.startedAt)} · '
-      '${t.route == AgentTrace.routeCustom ? '自定义接口' : '后端渠道'}'
+      '${t.route == AgentTrace.routeCustom ? '自定义接口' : '历史记录'}'
       '${end == null ? '' : ' · ${_secs(end - t.startedAt)}'} · $status',
     );
     b

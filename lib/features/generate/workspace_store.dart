@@ -204,7 +204,6 @@ class WorkspaceStore {
           for (final s in canvas.prompts.sections) s.id,
           for (final v in canvas.prompts.vibes) v.id,
           for (final r in canvas.prompts.charRefs) r.id,
-          for (final r in canvas.prompts.kreaStyleRefs) r.id,
         ],
       ]) {
         final m = _idNumRe.firstMatch(id);
@@ -303,10 +302,6 @@ class WorkspaceStore {
     'promptPresetId',
     'vibes',
     'charRefs',
-    'kreaStyleRefs',
-    'kreaStyleRefWeight',
-    'loras',
-    'loraMem',
     'img2img',
     'inpaint',
   ];
@@ -324,16 +319,6 @@ class WorkspaceStore {
     'sampler',
     'noiseSchedule',
     'cfgRescale',
-    'animaSteps',
-    'animaCfg',
-    'animaSampler',
-    'animaScheduler',
-    'kreaSteps',
-    'kreaCfg',
-    'kreaSampler',
-    'kreaScheduler',
-    'modalMem',
-    'hires',
   ];
 
   Future<EncodedState> _encodePrompts(CanvasPrompts p) async {
@@ -367,17 +352,9 @@ class WorkspaceStore {
     withImages ? j : ({...j}..removeWhere((k, _) => _imageKeys.contains(k))),
   );
 
-  static const _imageKeys = {
-    'vibes',
-    'charRefs',
-    'kreaStyleRefs',
-    'img2img',
-    'inpaint',
-  };
+  static const _imageKeys = {'vibes', 'charRefs', 'img2img', 'inpaint'};
 
-  /// [globals] 是同一份存档顶层的整份状态。比画布晚收进来的几项,那之前存下的
-  /// 画布没有对应的键,一律接着用当时全局那份:尺寸和种子、重绘放大,以及参考图、
-  /// LoRA、底图与重绘(这几项看 `vibes` 键;LoRA 换到这张画布的模型那个底模)。
+  /// 旧画布缺少的尺寸、种子、参考图、底图和重绘数据由顶层存档补齐。
   Future<CanvasPrompts> _decodePrompts(
     Map<String, dynamic> j, {
     GenerateState? globals,
@@ -407,21 +384,11 @@ class WorkspaceStore {
       images: images,
     );
     if (globals != null) {
-      if (sampling is Map<String, dynamic> && sampling['hires'] is! Map) {
-        s = s.copyWith(params: s.params.copyWith(hires: globals.params.hires));
-      }
       if (!j.containsKey('vibes')) {
-        // 没记模型的画布收尾时补成全局那个,LoRA 原样接着用
-        final from = sampling is Map<String, dynamic>
-            ? globals.withLoraBaseOf(s.params.model)
-            : globals;
+        final from = globals;
         s = s.copyWith(
           vibes: from.vibes,
           charRefs: from.charRefs,
-          kreaStyleRefs: from.kreaStyleRefs,
-          kreaStyleRefWeight: from.kreaStyleRefWeight,
-          loras: from.loras,
-          loraMem: from.loraMem,
           img2img: from.img2img,
           inpaint: from.inpaint,
           params: s.params.copyWith(

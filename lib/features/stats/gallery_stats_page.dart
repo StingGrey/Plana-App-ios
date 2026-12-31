@@ -5,8 +5,7 @@ import '../../core/store/app_stores.dart';
 import '../../core/theme/app_theme.dart';
 import '../gallery/gallery_state.dart';
 import '../gallery/models.dart' show ResultBadge;
-import '../generate/models.dart'
-    show GenParams, GenProvider, modelName, providerOfModel;
+import '../generate/models.dart' show GenParams, modelName;
 import '../local_gallery/local_gallery_state.dart';
 import '../../l10n/l10n.dart';
 import 'key_ledger.dart';
@@ -16,7 +15,7 @@ import 'stats_providers.dart' show fmtInt, sharePercents;
 import 'stats_widgets.dart' show SkeletonBox, StatsCard;
 
 /// 图库分析:按本机图库(生成历史 + 外部导入)统计。与「统计」主页不同,这里
-/// 看的是**留在手里的作品**,不分 Bot / Key,删掉的图不算。
+/// 看的是**留在手里的作品**,删掉的图不算。
 class GalleryAnalytics {
   const GalleryAnalytics({
     required this.totalImages,
@@ -75,18 +74,9 @@ class GalleryAnalytics {
   final int censored;
 }
 
-/// 各渠道实际生效的采样器 / CFG(Anima、Krea 用各自那套,NAI 用 Medium 档固定值)。
-String _samplerOf(GenParams p) => switch (providerOfModel(p.model)) {
-  GenProvider.anima => p.animaSampler,
-  GenProvider.krea => p.kreaSampler,
-  GenProvider.nai => p.naiSampler,
-};
-
-double _cfgOf(GenParams p) => switch (providerOfModel(p.model)) {
-  GenProvider.anima => p.animaCfg,
-  GenProvider.krea => p.kreaCfg,
-  GenProvider.nai => p.cfg,
-};
+/// 实际生效的采样器与 CFG，Medium 档使用固定采样器。
+String _samplerOf(GenParams p) => p.naiSampler;
+double _cfgOf(GenParams p) => p.cfg;
 
 final _weightPrefix = RegExp(r'^-?\d+(\.\d+)?::');
 final _brackets = RegExp(r'[{}\[\]()]');

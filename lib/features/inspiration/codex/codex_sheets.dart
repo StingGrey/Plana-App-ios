@@ -16,7 +16,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/ui/responsive_grid.dart';
 import '../../generate/canvas_state.dart';
 import '../../generate/generate_state.dart';
-import '../../generate/models.dart' show GenProvider, providerOfModel;
+import '../../generate/models.dart' show isNaiModel;
 import '../../generate/widgets/common.dart'
     show RoundIconBtn, confirmDialog, hintSnack, measureText, sharedAxisRoute;
 import '../../import/import_panel.dart' show ImportImagePanel;
@@ -55,7 +55,7 @@ Future<T?> _sheet<T>(BuildContext context, Widget child) =>
 ///  ① 数据源的 `characterPrompts` 字段([CodexEntry.characters]);
 ///  ② 写在 tags 里的 `charN：` / `[charN±]`(由 [splitCodexCharacters] 拆分)。
 ///
-/// 拆角色卡只对 NAI 做:Anima / Krea 无角色分离,整段(含各角色段)进一个分区。
+/// 拆角色卡只对 NAI 做:旧版不兼容的模型不拆分角色,整段(含各角色段)进一个分区。
 ({int added, int dropped}) codexAddToPrompt(
   WidgetRef ref,
   CodexEntry e, {
@@ -63,7 +63,7 @@ Future<T?> _sheet<T>(BuildContext context, Widget child) =>
   bool disableExistingCharacters = true,
 }) {
   final gen = ref.read(generateProvider);
-  final isNai = providerOfModel(gen.params.model) == GenProvider.nai;
+  final isNai = isNaiModel(gen.params.model);
   final artist = type == CodexType.string;
 
   // 非 NAI:整条(公共 + 角色段)一起进分区

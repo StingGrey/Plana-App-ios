@@ -7,10 +7,7 @@ import 'generate_state.dart';
 import 'widgets/bottom_action_bar.dart';
 import 'widgets/char_ref_card.dart';
 import 'widgets/character_card.dart';
-import 'widgets/hires_card.dart';
 import 'widgets/img2img_card.dart';
-import 'widgets/krea_style_ref_card.dart';
-import 'widgets/lora_card.dart';
 import 'widgets/prompt_card.dart';
 import 'widgets/section_card.dart';
 import 'widgets/top_bar.dart';
@@ -89,7 +86,6 @@ class GeneratePage extends ConsumerWidget {
   /// 可见序列内的拖拽调序映射回所属父类组的完整 order:不可见模块原槽位不动。
   void _moveVisible(WidgetRef ref, String model, int from, int to) {
     ref.read(genModulesProvider.notifier).patch((x) {
-      final p = providerOfModel(model);
       final moved = x.visibleFor(model);
       if (from < 0 || from >= moved.length || to < 0 || to >= moved.length) {
         return x;
@@ -97,9 +93,9 @@ class GeneratePage extends ConsumerWidget {
       moved.insert(to, moved.removeAt(from));
       var j = 0;
       final full = [
-        for (final m in x.orderOf(p)) x.isVisibleFor(m, model) ? moved[j++] : m,
+        for (final m in x.order) x.isVisibleFor(m, model) ? moved[j++] : m,
       ];
-      return x.copyWith(order: {...x.order, p: full});
+      return x.copyWith(order: full);
     });
   }
 }
@@ -109,9 +105,4 @@ Widget _moduleCard(GenModule m, int index) => switch (m) {
   GenModule.vibe => VibeCard(reorderIndex: index),
   GenModule.charRef => CharRefCard(reorderIndex: index),
   GenModule.img2img => Img2ImgCard(reorderIndex: index),
-  // anima 与 krea 的 LoRA 是两个模块 key(启用位各存各的),但卡片是同一张 ——
-  // 挂载语义完全一致,差别只在库和载荷去处。
-  GenModule.lora || GenModule.kreaLora => LoraCard(reorderIndex: index),
-  GenModule.hires => HiresCard(reorderIndex: index),
-  GenModule.kreaStyleRef => KreaStyleRefCard(reorderIndex: index),
 };

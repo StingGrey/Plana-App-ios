@@ -1025,14 +1025,12 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
   ///
   /// 存完直接跳创作页:主生成按钮在那儿,留在图库等于让人自己去找。
   void _saveInto(InpaintJob job) {
-    // 存入当前活跃画布前再次校验模型兼容性，防止编码期间切到 Anima/Krea 画布误写。
+    // 存入当前活跃画布前再次校验模型兼容性，防止编码期间切到 不兼容的旧画布误写。
     final before = ref.read(generateProvider);
-    if (isModalModel(before.params.model)) {
+    if (!isNaiModel(before.params.model)) {
       hintSnack(
         context,
-        context.l10n.inpaintNeedNai(
-          isKreaModel(before.params.model) ? 'Krea 2' : 'Anima',
-        ),
+        context.l10n.inpaintNeedNai(before.params.model),
         icon: Icons.block,
       );
       return;
@@ -1519,18 +1517,16 @@ class _InpaintOverlayState extends ConsumerState<InpaintOverlay>
     final grid = _grid;
     if (img == null || grid == null || _firing) return;
     // 打码在模型门禁**之前**分岔:本地重画像素,跟用哪个模型、能不能 infill
-    // 一点关系都没有 —— Anima/Krea 下也该照样能打。
+    // 一点关系都没有 —— 使用旧画布时也该照样能打。
     if (_censorMode) return _fireCensor();
     // 参数现读创作页,模型自然也跟着走:面板开着的时候完全可以切去换成
-    // Anima / Krea(那两条通道都没有 infill)。进面板时 result_canvas 已拦过
+    // 旧版不支持重绘的模型。进面板时 result_canvas 已拦过
     // 一道,这里补发车前的第二道 —— 否则会一路走到生成器里才报不支持。
     final input = _liveInput;
-    if (isModalModel(input.params.model)) {
+    if (!isNaiModel(input.params.model)) {
       hintSnack(
         context,
-        context.l10n.inpaintNeedNai(
-          isKreaModel(input.params.model) ? 'Krea 2' : 'Anima',
-        ),
+        context.l10n.inpaintNeedNai(input.params.model),
         icon: Icons.block,
       );
       return;

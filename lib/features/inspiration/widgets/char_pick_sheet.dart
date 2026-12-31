@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ui/app_modals.dart';
-import '../../../core/auth/bot_session_store.dart';
 import '../../../core/store/ui_prefs.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/ui/selection_bar.dart';
@@ -14,7 +13,6 @@ import '../codex/codex_favorites.dart';
 import '../codex/codex_models.dart';
 import '../codex/codex_providers.dart';
 import '../codex/codex_sheets.dart' show showCodexDetailSheet;
-import '../public_tags.dart';
 import '../tag_library.dart';
 import '../tag_models.dart';
 import 'category_tabs.dart';
@@ -24,7 +22,7 @@ import 'tag_sheets.dart';
 import '../../../l10n/l10n.dart';
 import '../../../core/ui/expressive/empty_art.dart';
 
-/// 选中的一个条目:条目 + 它该显示的预览(按 publicId 补过,见 [tagPreviewOf])。
+/// 选中的条目及其预览。
 typedef PickedChar = ({TagEntry entry, String? preview});
 
 /// 灵感库面板勾的一项:标签库条目或法典收藏,两者恰有一个。
@@ -198,19 +196,11 @@ class _PickSheetState extends ConsumerState<_PickSheet> {
 
   /// 我的:自建 / 我发布的在前,收藏来的在后。组内画风按编号自然序
   /// (A1 < A2 < A10),其余最新在前,各自同灵感页的默认排法。
-  List<TagEntry> _mineList(
-    TagCategory cat,
-    TagLibraryState lib,
-    List<TagEntry>? pub,
-  ) {
+  List<TagEntry> _mineList(TagCategory cat, TagLibraryState lib) {
     final q = _queryOf(_keyOf(cat));
     final filter = _validFilter(cat, lib);
     final list = [
-      for (final e in mergeMineTags(
-        lib.of(cat),
-        ref.watch(botSessionProvider).value?.botUserId,
-        pub,
-      ))
+      for (final e in lib.of(cat))
         if (_matches(e, q) &&
             (filter == null ||
                 (filter == TagFilterChips.favorites
@@ -365,9 +355,7 @@ class _PickSheetState extends ConsumerState<_PickSheet> {
 
   Widget _tagGrid(TagCategory cat, TagLibraryState lib) {
     final def = tagCategoryDef(cat);
-    final pubAsync = ref.watch(publicTagsProvider(cat));
-    final pubPreview = publicPreviewsOf(pubAsync.value);
-    final list = _mineList(cat, lib, pubAsync.value);
+    final list = _mineList(cat, lib);
     if (list.isEmpty) {
       return _empty(
         def.icon,
@@ -392,7 +380,7 @@ class _PickSheetState extends ConsumerState<_PickSheet> {
           itemCount: list.length,
           itemBuilder: (context, i) {
             final e = list[i];
-            final preview = tagPreviewOf(e, pubPreview);
+            final preview = e.previewUrl;
             return TagCard(
               key: ValueKey(e.id),
               entry: e,

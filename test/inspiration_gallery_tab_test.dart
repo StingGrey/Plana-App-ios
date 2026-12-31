@@ -3,7 +3,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:plana_app/core/auth/bot_session_store.dart';
 import 'package:plana_app/core/store/app_stores.dart';
 import 'package:plana_app/core/store/ui_prefs.dart';
 import 'package:plana_app/core/theme/app_theme.dart';
@@ -12,7 +11,6 @@ import 'package:plana_app/features/inspiration/codex/codex_favorites.dart';
 import 'package:plana_app/features/inspiration/codex/codex_models.dart';
 import 'package:plana_app/features/inspiration/codex/codex_providers.dart';
 import 'package:plana_app/features/inspiration/inspiration_page.dart';
-import 'package:plana_app/features/inspiration/public_tags.dart';
 import 'package:plana_app/features/inspiration/tag_library.dart';
 import 'package:plana_app/features/inspiration/tag_models.dart';
 import 'package:plana_app/features/inspiration/widgets/category_tabs.dart';
@@ -24,12 +22,6 @@ import 'package:plana_app/features/online_gallery/online_gallery_service.dart';
 class _Library extends TagLibrary {
   @override
   Future<TagLibraryState> build() async => const TagLibraryState();
-}
-
-class _Session extends BotSessionNotifier {
-  @override
-  Future<BotSession?> build() async =>
-      const BotSession(sessionId: 'test', botUserId: 'me');
 }
 
 class _CodexIndex extends CodexIndexNotifier {
@@ -78,10 +70,6 @@ void main() {
       overrides: [
         appStoresProvider.overrideWithValue(AppStores.ephemeral()),
         tagLibraryProvider.overrideWith(_Library.new),
-        botSessionProvider.overrideWith(_Session.new),
-        for (final cat in TagCategory.builtins)
-          publicTagsProvider(cat).overrideWith((_) async => const []),
-        tagAuthorNamesProvider.overrideWith((_) async => const {}),
         codexFavoritesProvider.overrideWith(_Favorites.new),
         codexIndexProvider.overrideWith(_CodexIndex.new),
         codexMediaProvider.overrideWith((_) async => CodexMedia.fallback),

@@ -2,7 +2,7 @@ import '../../core/util/log.dart';
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
+
 import 'dart:typed_data';
 
 import '../gallery/albums/album_models.dart';
@@ -11,15 +11,9 @@ import '../gallery/albums/album_state.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/auth/auth_mode.dart';
-import '../../core/auth/bot_session_store.dart';
 import '../../core/live_progress/live_progress.dart';
 import '../../core/net/anlas_provider.dart';
 import '../../core/store/gen_settings.dart';
-import '../../core/net/backend_client.dart';
-import '../../core/net/backend_config.dart';
-import '../../core/net/bot_socket.dart';
-import '../../core/net/bot_stream.dart';
 import '../../core/net/gen_abort.dart';
 import '../../core/auth/nai_keys.dart';
 import '../../core/net/nai_gate.dart';
@@ -38,7 +32,6 @@ import '../gallery/upscale_nai.dart';
 import '../gallery/models.dart' show ResultBadge;
 import '../inpaint/inpaint_ops.dart';
 import '../shell/shell_state.dart';
-import 'bot_request.dart';
 import 'canvas_history.dart';
 import 'canvas_state.dart';
 import 'cost.dart';
@@ -82,7 +75,7 @@ class GenStatus {
   final int step;
   final int total;
 
-  /// 采样开始之前那段(拉 LoRA / 加载模型)的百分比 0..100;-1 = 没有可量化进度。
+  /// 模型下载进度 0..100，-1 表示未知。
   final int prepPct;
 
   final int width;
@@ -94,7 +87,7 @@ class GenStatus {
   final ({int x, int y, int w, int h})? pasteAt;
   final ({int w, int h})? pasteSize;
 
-  /// 进度未知阶段的状态文案(bot 排队「排队中 · 第 N 位」等),
+  /// 进度未知阶段的状态文案，如限流重试倒计时，
   /// 画布进度胶囊优先显示;null 时显「准备中」。
   final String? note;
 
@@ -103,7 +96,7 @@ class GenStatus {
   /// 真的在逐步出图。读数只有这时候才有意义 —— 准备阶段和收尾阶段都不是。
   bool get sampling => total > 0 && step > 0;
 
-  /// 0..1;null → 走不确定进度。采样开始前借「拉 LoRA」的百分比,见 [GenJob.progress]。
+  /// 采样前可以显示模型下载进度。
   double? get progress => sampling
       ? (step / total).clamp(0.0, 1.0)
       : (prepPct >= 0 ? (prepPct / 100).clamp(0.0, 1.0) : null);
@@ -163,23 +156,7 @@ enum GenOutcome {
   /// **可能已扣点**:请求已发出且服务端没有明确拒收 —— 流中途断开、超时、
   /// 内容审核、非流式回退失败。**绝不自动重试**;分不清就按最坏情况算。
   maybeCharged,
-
-  /// **确定未扣点,但重试也不会好**:额度/资格类拒绝(见 [isNai5QuotaBlock])。
-  /// 和 [notCharged] 的区别只在重试策略 —— 队列不该立刻再打一次:那几种情况下
-  /// 第二次必然同样被拒,只会把失败翻倍、还多让用户等一轮。
-  rejected,
 }
-
-/// NAI 5 额度/资格类拒绝的识别。
-///
-/// 三条文案都由服务端拼装(`NO_NAI_QUOTA_ELIGIBILITY_MSG` 没资格 /
-/// `_nai_quota_exhausted_msg` 个人额度用尽 / `NO_V5_QUOTA_MSG` 共享号电池见底),
-/// 共同点是都带「NAI5」这个**无空格**写法 —— 服务端别处一律写「NAI 5」或
-/// `nai-diffusion-5`,所以这个标记足够窄。
-///
-/// 认不出也只是退回旧行为(多重试一次),不会误伤;所以宁可窄一点。
-bool isNai5QuotaBlock(String msg) =>
-    msg.contains('NAI5') && (msg.contains('额度') || msg.contains('资格'));
 
 /// 收到的「成图」尺寸对不上发送尺寸,其实是预览帧。
 class _PreviewOnly implements Exception {
@@ -239,17 +216,11 @@ GenStatus _statusOf(GenJob j) => GenStatus(
   pasteSize: j.pasteSize,
 );
 
-/// 同时**在跑**的任务数上限。
-///
-/// bot 模式固定 5:服务端 anima/krea 的本地并发准入也是 5(两边各一份队列),
-/// 再多只是把任务堆在服务端队列里,自己这头还白占内存。
-const kMaxRunningBot = 5;
-
 /// 池子总量上限(在跑 + 等位)。沿用并入前那条队列的 cap:超出就拒收,
 /// 免得手滑连点砸出一串图。
 const kMaxPoolJobs = 20;
 
-/// 生成过程中的一次性非致命提醒(目前只有 LoRA 超上限被丢弃)。
+/// 生成过程中需要展示一次的提醒。
 /// 单独开一个 provider 而不是塞进 [GenStatus]:警告在出图途中到达,而 GenStatus
 /// 每来一帧进度就整体重建,挂在上面会被立刻冲掉。app_shell 监听后弹 snack 并置空。
 final genNoticeProvider = NotifierProvider<GenNoticeNotifier, String?>(
@@ -273,13 +244,10 @@ class _JobRun {
   /// 受理时捕获预设库快照，等位期间切画布/改预设不改变这一单。
   final Future<PromptPresetsState> presets;
 
-  /// 服务端任务 id(bot 模式提交成功后才有),取消排队要用。
-  String? taskId;
-
   /// 占用的并发槽位;直连模式下它同时是「用第几把 Key」。-1 = 还没拿到。
   int slot = -1;
 
-  /// 直连:闸门在取槽时一并定下的令牌(bot 线为 null)。
+  /// 闸门在取槽时选定的令牌。
   String? token;
 
   /// 直连令牌对应的接口地址。
@@ -303,12 +271,6 @@ class GenerationNotifier extends Notifier<GenPool> {
   int _focusRevision = 0;
   var _streamMisses = 0; // 直连流式结束却没收到终图的次数(本次启动内)
 
-  // ---- 并发闸门 ----
-  // 槽位用**下标**而不是计数:直连模式下「第 i 个槽」就是「第 i 把 Key」,
-  // 一把 Key 同时只跑一条 —— NAI 按账号限流,同 Key 并发只会自己打自己。
-  final _busySlots = <int>{};
-  final _waiters = <Completer<void>>[];
-
   bool get _appForeground =>
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
@@ -331,7 +293,7 @@ class GenerationNotifier extends Notifier<GenPool> {
   }
 
   /// 就地改一条任务;任务已经收尾(被移除)时静默丢弃 —— 迟到的进度帧很正常
-  /// (WS 与轮询交错、取消后还在路上的那一帧),不该让它把任务复活。
+  /// 取消后仍可能收到进度帧，不能恢复已经结束的任务。
   void _patch(String id, GenJob Function(GenJob) f) {
     final i = state.jobs.indexWhere((j) => j.id == id);
     if (i < 0) return;
@@ -363,15 +325,6 @@ class GenerationNotifier extends Notifier<GenPool> {
 
   // ---- 并发闸门 ----
 
-  /// 同时在跑的上限。bot 固定 [kMaxRunningBot];直连 = 参与出图的把数,由
-  /// [NaiGate] 说了算。
-  ///
-  /// [isBot] 由调用方传而不是在这里现读:`generate()` 已经判过一次接入方式,
-  /// 两处各读各的会在冷启动那一小段(authMode 还是 loading)得出不同答案 ——
-  /// 最坏是「按直连提交、按 bot 放行 5 条并发」,正好是不该松的那个方向。
-  Future<int> _runLimit(bool isBot) async =>
-      isBot ? kMaxRunningBot : await ref.read(naiGateProvider).limit();
-
   /// 同时能跑几条 —— 循环/队列据此决定**同时投几条**。
   /// 投多了也不会失控(闸门会拦),但投的数量正好等于并发数时,派发者不用自己
   /// 维护「等谁跑完再补一条」的逻辑:每个 worker 天然就是一个槽位。
@@ -381,14 +334,13 @@ class GenerationNotifier extends Notifier<GenPool> {
   /// 一个 worker,挂一张一直「等待中」的卡。队列一单一个快照、贵贱不一,仍按
   /// 总把数。
   Future<int> concurrency() async {
-    final mode = await ref.read(authModeProvider.future);
-    if (mode != AuthMode.bot && _inLoop) {
+    if (_inLoop) {
       final freeOn = _freeOn(_panelJob());
       return ref
           .read(naiGateProvider)
           .limit(paid: freeOn == null, freeOn: freeOn);
     }
-    return _runLimit(mode == AuthMode.bot);
+    return ref.read(naiGateProvider).limit();
   }
 
   /// 当前画布和它此刻的内容(面板发起的单子记历史用)。
@@ -402,36 +354,6 @@ class GenerationNotifier extends Notifier<GenPool> {
     ref.read(generateProvider),
     ref.read(genModulesProvider).value ?? const GenModuleSettings(),
   );
-
-  /// 取一个空槽;满了就排队等别人释放。返回槽位下标,等位期间被取消返回 -1。
-  Future<int> _acquireSlot(int limit, GenAbort abort) async {
-    while (!abort.aborted) {
-      for (var i = 0; i < limit; i++) {
-        if (_busySlots.add(i)) return i;
-      }
-      final w = Completer<void>();
-      _waiters.add(w);
-      // 等位期间被取消也要醒过来,否则这条任务会一直挂着占着池子的名额
-      abort.whenAbort(() {
-        if (!w.isCompleted) w.complete();
-      });
-      await w.future;
-    }
-    return -1;
-  }
-
-  void _releaseSlot(int slot) {
-    if (slot < 0) return;
-    _busySlots.remove(slot);
-    // 唤醒下一个等位的。跳过已完成的:那是等位期间被取消的任务留下的空壳。
-    while (_waiters.isNotEmpty) {
-      final w = _waiters.removeAt(0);
-      if (!w.isCompleted) {
-        w.complete();
-        return;
-      }
-    }
-  }
 
   // ---- 取消 ----
 
@@ -448,37 +370,20 @@ class GenerationNotifier extends Notifier<GenPool> {
   /// 取消指定任务(任务卡上的取消入口)。不动循环/队列 —— 那是「停这一条」,
   /// 不是「别再续了」。
   void cancelJob(String id) {
-    // 终图已收到后必须完成本地保存，不能再向服务端发送取消。
+    // 终图已收到后必须完成本地保存。
     if (_job(id)?.stage == GenJobStage.saving) return;
     final up = _upscales.remove(id);
     if (up != null) {
       up.abort();
       _remove(id);
-      if (state.jobs.isEmpty && !_inFlow)
+      if (state.jobs.isEmpty && !_inFlow) {
         unawaited(LiveProgress.instance.stop());
+      }
       return;
     }
     final run = _runs[id];
     logi('[gen] cancel job=$id run=${run != null}');
     if (run == null) return;
-    // 顺手撤掉服务端那条任务。不判「现在是不是在排队」:本地这个判断可能是旧的
-    // (轮询/WS 都有延迟),而服务端对已开跑的任务本来就回 400、我们照单收下。
-    // 不撤的话点了取消也只是本地不等了,NAI 那边照扣点、Modal 那边照占容器。
-    final taskId = run.taskId;
-    if (taskId != null) {
-      // 撤单也要带会话（服务端已加鉴权）。这里拿不到现成的 session 变量，
-      // 从 provider 现取；取不到就带 null 发出去，服务端会 401，而 401 被
-      // cancelTask 当「没撤成」吞掉 —— 和以前撤不动是同一种表现，不会更糟。
-      unawaited(() async {
-        try {
-          final s = await ref.read(botSessionProvider.future);
-          if (!ref.mounted) return;
-          await ref
-              .read(backendClientProvider)
-              .cancelTask(taskId, sessionId: s?.sessionId);
-        } catch (_) {}
-      }());
-    }
     run.abort.abort();
   }
 
@@ -752,24 +657,8 @@ class GenerationNotifier extends Notifier<GenPool> {
       withoutInpaintVibes(using ?? _panelJob()),
     );
 
-    final isBot = ref.read(authModeProvider).value == AuthMode.bot;
-
-    // 前置拒收:压根不该受理的,不挂占位卡 —— 挂一张再立刻撤掉只会闪一下。
-    if (isModalModel(s.params.model)) {
-      final modalName = isKreaModel(s.params.model) ? 'Krea 2' : 'Anima';
-      // 服务端只认文生图,重绘/图生图快照(图库重绘、1.5× 放大)直接拦。
-      if (s.inpaint != null || s.img2img?.image != null) {
-        return _reject('$modalName 不支持重绘/图生图');
-      }
-      // Anima / Krea 走服务端 Modal 后端,直连 token 模式没有服务器会话,无从代理。
-      if (!isBot) {
-        return _reject(
-          ref.read(botSessionProvider).value == null
-              ? '$modalName 暂未开放'
-              : '$modalName 仅 Bot 账户可用,请切换生成方式',
-        );
-      }
-    }
+    // 不要把旧版存档中的其他模型静默改成付费的 NAI 请求。
+    if (!isNaiModel(s.params.model)) return _reject(l10nNow.chooseNaiModel);
 
     // 池子空着时这条才是「这一批的头一条」—— 只有它会把页面拽去图库,见下方。
     final firstOfBatch = state.jobs.isEmpty;
@@ -825,65 +714,52 @@ class GenerationNotifier extends Notifier<GenPool> {
     }
 
     // 直连挑号时逐把问这一单免不免费;null = 落在哪把上都要扣点(见 [_freeOn])。
-    final freeOn = isBot ? null : _freeOn(s);
+    final freeOn = _freeOn(s);
     // 免费尺寸的 V5 吃的是落到的那个号的额度,跑完它的读数就旧了(见 finally)。
     final drainsQuota = freeOn != null && isNai5Model(s.params.model);
     // iOS 切到后台时向系统要一段收尾时间,在途这张别被挂起掐断(见 BackgroundTask)
     final bg = BackgroundTask.begin('generate');
 
     try {
-      // 等位:bot 5 条(池内计数);直连按 Key 数,且要和图库超分、标签预览
-      // **抢同一个闸门** —— 它们打的是同一个 NAI 账号、同一个限流桶。
-      if (isBot) {
-        run.slot = await _acquireSlot(kMaxRunningBot, run.abort);
-      } else {
-        final pass = await ref
-            .read(naiGateProvider)
-            .acquire(paid: freeOn == null, freeOn: freeOn, abort: run.abort);
-        run.slot = pass.slot;
-        run.token = pass.token;
-        run.base = pass.base;
-        // 等位期间被取消,闸门给的也是 -1 + null —— 得先认出来。当成「没有令牌」
-        // 报错的话,队列会把它当成没扣点的失败,把用户刚取消的这一单再跑一遍。
-        if (run.abort.aborted) return _cancelled(job.id);
-        // 一把可用的都没有 → 闸门给 -1 + null。不能当成「被取消」静静收掉,
-        // 那样点了生成什么都不会发生。
-        //
-        // 「压根没存」和「存了但都不可用」得分开说:后者跑去设置页会看到令牌
-        // 明明在那儿,只是参与条件没勾 —— 报「未设置」会把人送错方向。
-        if (pass.token == null) {
-          final saved =
-              (ref.read(naiKeysStoreProvider).value ?? const <NaiKey>[])
-                  .isNotEmpty;
-          return _fail(
-            job.id,
-            saved ? l10nNow.noEligibleToken : 'no-token',
-            GenOutcome.notCharged,
-          );
-        }
+      final pass = await ref
+          .read(naiGateProvider)
+          .acquire(paid: freeOn == null, freeOn: freeOn, abort: run.abort);
+      run.slot = pass.slot;
+      run.token = pass.token;
+      run.base = pass.base;
+      // 等位期间被取消,闸门给的也是 -1 + null —— 得先认出来。当成「没有令牌」
+      // 报错的话,队列会把它当成没扣点的失败,把用户刚取消的这一单再跑一遍。
+      if (run.abort.aborted) return _cancelled(job.id);
+      // 一把可用的都没有 → 闸门给 -1 + null。不能当成「被取消」静静收掉,
+      // 那样点了生成什么都不会发生。
+      //
+      // 「压根没存」和「存了但都不可用」得分开说:后者跑去设置页会看到令牌
+      // 明明在那儿,只是参与条件没勾 —— 报「未设置」会把人送错方向。
+      if (pass.token == null) {
+        final saved = (ref.read(naiKeysStoreProvider).value ?? const <NaiKey>[])
+            .isNotEmpty;
+        return _fail(
+          job.id,
+          saved ? l10nNow.noEligibleToken : 'no-token',
+          GenOutcome.notCharged,
+        );
       }
       if (run.slot < 0) return _cancelled(job.id);
       _patch(
         job.id,
         (j) => j.copyWith(stage: GenJobStage.preparing, clearNote: true),
       );
-      return isBot
-          ? await _generateViaBot(s, job.id, run, fixedTags: fixedTags)
-          : await _generateDirect(s, job.id, run, fixedTags: fixedTags);
+      return await _generateDirect(s, job.id, run, fixedTags: fixedTags);
     } finally {
-      if (isBot) {
-        _releaseSlot(run.slot);
-      } else {
-        // **先报额度再还槽**:还槽会叫醒等位的单,它们挑号要看这一张之后的额度。
-        final token = run.token;
-        if (drainsQuota && token != null) {
-          ref.read(naiKeyStatusCacheProvider).spent((
-            token: token,
-            base: run.base,
-          ));
-        }
-        ref.read(naiGateProvider).release(run.slot);
+      // **先报额度再还槽**:还槽会叫醒等位的单,它们挑号要看这一张之后的额度。
+      final token = run.token;
+      if (drainsQuota && token != null) {
+        ref.read(naiKeyStatusCacheProvider).spent((
+          token: token,
+          base: run.base,
+        ));
       }
+      ref.read(naiGateProvider).release(run.slot);
       _remove(job.id); // 各分支正常都已摘掉,这里兜住异常路径不留幽灵卡
       bg.end();
     }
@@ -893,15 +769,6 @@ class GenerationNotifier extends Notifier<GenPool> {
   GenOutcome _reject(String msg) {
     state = state.copyWith(error: msg);
     return GenOutcome.notCharged;
-  }
-
-  /// bot 线的失败出口:额度/资格类拒绝走 [GenOutcome.rejected] 并顺手把配额
-  /// 拉一次 —— 顶栏那格立刻显示真实余额(用尽 / 免额度窗口),否则用户看到的
-  /// 还是被拒之前那个数,只会以为「明明还有额度却出不了图」。
-  GenOutcome _botFail(String jobId, String msg, GenOutcome fallback) {
-    if (!isNai5QuotaBlock(msg)) return _fail(jobId, msg, fallback);
-    unawaited(ref.read(naiQuotaProvider.notifier).refresh());
-    return _fail(jobId, msg, GenOutcome.rejected);
   }
 
   /// 一条任务失败:摘掉它并把错误交出去。
@@ -956,9 +823,8 @@ class GenerationNotifier extends Notifier<GenPool> {
     ({Map<String, dynamic> body, int seed})? built;
 
     Future<void> finish(Uint8List bytes, int seed) async {
-      // NAI 直连一单一张:batch 是 anima / krea 走 ComfyUI 才有的东西
-      await _storeResult(s, [bytes], seed, jobId: jobId);
-      // 直连不经过后端,统计在本机落账(bot 由服务端记)
+      await _storeResult(s, bytes, seed, jobId: jobId);
+      // 在本机记录用量。
       _recordKeyGen(s, (token: token, base: run.base));
       unawaited(ref.read(anlasProvider.notifier).refresh()); // 点数已扣
       // 循环期间通知由循环控制器统一收尾(保持挂机进度连续、只弹一条汇总)
@@ -976,7 +842,6 @@ class GenerationNotifier extends Notifier<GenPool> {
         // 1. 先编码启用的 Vibe 参考(缓存优先;每次新编码费 2 Anlas)
         final prepared = await _prepareVibes(
           s,
-          useBot: false,
           token: token,
           endpoint: run.base,
         );
@@ -1169,10 +1034,10 @@ class GenerationNotifier extends Notifier<GenPool> {
   bool get _straightAlpha =>
       ref.read(genSettingsProvider).value?.straightAlpha ?? true;
 
-  /// 直连走不走流式端点(见 [GenSettings.streamGen])。bot 线不看这个。
+  /// 是否走流式端点，见 [GenSettings.streamGen]。
   bool get _streamGen => ref.read(genSettingsProvider).value?.streamGen ?? true;
 
-  /// 成图保持 WebP(见 [GenSettings.keepWebp]):直连按它填 image_format,bot 线据此决定还原不还原。
+  /// 按 [GenSettings.keepWebp] 指定 image_format。
   bool get _keepWebp => ref.read(genSettingsProvider).value?.keepWebp ?? false;
 
   /// 这一单**实际**按多大的图计价。Max ✨ 放大重绘的输出尺寸是**服务端**定的,
@@ -1345,7 +1210,7 @@ class GenerationNotifier extends Notifier<GenPool> {
 
   /// 起步:首张开前台服务 + 初始通知;循环/队列续张时服务已在,只就地刷新准备态。
   /// 关键是续张别再走 start()——重复 startForegroundService 会让灵动岛胶囊消失再弹出,
-  /// 一张一闪;就地 update 才是连续的一条。[total]<=0 走不确定态(bot 无步数)。
+  /// 一张一闪;就地 update 才是连续的一条。[total]<=0 走不确定态。
   Future<void> _beginIsland(int total) async {
     if (!_notify) return;
     // 已经有别的任务在跑:通知归汇总管,别把它打回「准备生成…」。
@@ -1405,225 +1270,10 @@ class GenerationNotifier extends Notifier<GenPool> {
     );
   }
 
-  /// bot 模式:后端代理生成。编码 vibe(缓存)→ 提交任务 → WS 流式(逐步预览)
-  /// + 轮询兜底 → base64 入库 → 刷新点数。CR / 图生图与直连同一套离线处理。
-  Future<GenOutcome> _generateViaBot(
-    GenerateState s,
-    String jobId,
-    _JobRun run, {
-    FixedTagsState? fixedTags,
-  }) async {
-    // 同 generate():await future,避免冷启动 loading 态误报未授权/未配置。
-    // 同样在主 try 之外,读失败要就地转成错误态,不能让异常逃出去。
-    final BotSession? session;
-    final String base;
-    try {
-      session = await ref.read(botSessionProvider.future);
-      base = await ref.read(backendBaseProvider.future);
-    } catch (e) {
-      return _fail(jobId, '读取授权信息失败:$e', GenOutcome.notCharged);
-    }
-    if (session == null) {
-      return _fail(jobId, '暂未开放', GenOutcome.notCharged);
-    }
-    if (base.isEmpty) {
-      return _fail(jobId, '未配置后端地址,请在「我的」页或授权页填写', GenOutcome.notCharged);
-    }
-    // 准备参数、提交的同时把 WS 连好,拿到 taskId 就能直接订阅
-    BotSocket.instance.warm(base, session.sessionId);
-
-    final total = s.params.activeSteps;
-    final abort = run.abort;
-
-    // bot 无逐步步数,走不确定态;续张同样就地刷新不重拉服务。
-    unawaited(_beginIsland(0));
-
-    final client = ref.read(backendClientProvider);
-    final seed = _resolveSeed(s.params.seed);
-    // 这一张的幂等键:断线重发时服务端认得出是同一单
-    final requestId =
-        '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}'
-        '-${Random.secure().nextInt(1 << 32).toRadixString(36)}';
-
-    // 任务是否已发出提交请求：一旦进入 botGenerate，除非服务端明确拒收，
-    // 否则超时/断连后无法确认是否已扣点，均按 maybeCharged 防队列换新 requestId 二次扣费。
-    var submitted = false;
-    var requestSent = false;
-
-    var attempt429 = 0;
-    while (true) {
-      if (abort.aborted) return _cancelled(jobId);
-      requestSent = submitted;
-      try {
-        // 参考图:CR / 图生图预处理(后端支持时发更小原图);vibe 走统一编码服务
-        final caps = await client.caps();
-        final img2img = await _prepImg2Img(s, serverFit: caps.img2imgFit);
-        final charRefs = await _processCharRefs(s, serverFit: caps.charRefFit);
-        final prepared = await _prepareVibes(s, useBot: true);
-        final styleRefs = await _processKreaStyleRefs(s);
-        final preset = _applyPreset(s, await run.presets, fixedTags: fixedTags);
-        final params = buildBotParams(
-          preset.state,
-          seed: seed,
-          presetId: preset.presetId,
-          qualityToggle: preset.qualityToggle,
-          straightAlpha: _straightAlpha,
-          img2img: img2img?.ref,
-          img2imgFit: img2img?.fit ?? false,
-          charRefs: charRefs,
-          vibes: [
-            for (final v in prepared)
-              (
-                encodedVibe: v.encoded,
-                strength: v.strength,
-                infoExtracted: v.infoExtracted,
-              ),
-          ],
-          kreaStyleRefs: styleRefs,
-        );
-
-        if (abort.aborted) return _cancelled(jobId);
-        requestSent = true;
-        final sub = await client.botGenerate(
-          sessionId: session.sessionId,
-          params: params,
-          clientRequestId: requestId,
-          usePartCache: caps.partCache,
-          // anima / krea → 服务端 Modal ComfyUI 后端(共用同一条队列与 WS 通道,
-          // 任务表也与 NAI 共用);两者的参数各进自己的 *_extra。
-          imageBackend: switch (providerOfModel(s.params.model)) {
-            GenProvider.anima => 'anima',
-            GenProvider.krea => 'krea',
-            GenProvider.nai => 'novelai',
-          },
-        );
-        if (!sub.success || sub.taskId == null || sub.taskId!.isEmpty) {
-          requestSent = false;
-          throw BackendException(sub.message.isEmpty ? '任务提交失败' : sub.message);
-        }
-        submitted = true;
-        run.taskId = sub.taskId; // 供 cancelJob() 撤单
-        _patch(jobId, (j) => j.copyWith(taskId: sub.taskId));
-
-        // 提交在路上时点的取消:那会儿 taskId 还是 null,cancelJob 没东西可撤,
-        // 而任务其实已经在服务端建好了 —— 不在这补一刀,它会照常排队、照常出图、
-        // 照常收钱,而 app 这边显示的是「已取消」。
-        if (abort.aborted) {
-          unawaited(client.cancelTask(sub.taskId!));
-          return _cancelled(jobId);
-        }
-
-        // 流式:WS 逐步预览 + 轮询兜底
-        final bytes = await streamBotTask(
-          baseUrl: base,
-          sessionId: session.sessionId,
-          taskId: sub.taskId!,
-          client: client,
-          keepWebp: _keepWebp,
-          onProgress: (step, tot, preview, text) {
-            // 采样前那段服务端报 total=0,照抄的话会把建任务时按档位算好的
-            // 总步数抹成 0,进度条分母就没了
-            final t = tot > 0 ? tot : total;
-            _patch(
-              jobId,
-              (j) => j.copyWith(
-                stage: GenJobStage.running,
-                step: step,
-                total: t,
-                // 服务端在同一条消息里既给读数也给阶段文案(「生成中 3/36」、
-                // 采样跑满之后的「取图中」)。一律清掉的话那句「取图中」会被
-                // 这条消息自己抹掉 —— 而那正是用户盯着满进度条等图的几秒。
-                // 没带文案才清(免费档、以及残留的排队位次)。
-                note: text.isEmpty ? null : text,
-                clearNote: text.isEmpty,
-                prepPct: -1, // 有读数了,准备阶段那根条的百分比作废
-                preview: preview,
-              ),
-            );
-            _pushProgress();
-          },
-          onQueue: (pos) {
-            // 轮询兜底可能晚于 WS 进度到达:已在出图就忽略迟到的排队消息
-            if ((_job(jobId)?.step ?? 0) > 0) return;
-            // 位次用 `#N` 而不是「第 N」:与 web 的状态条同一种写法,也短 ——
-            // 这串要塞进重绘面板那条窄 CTA(实测「排队 · 第 12」会顶出界),
-            // 状态栏胶囊那格更只装得下两三个字符。
-            final text = pos > 0 ? '排队 #$pos' : '排队中';
-            _patch(
-              jobId,
-              (j) => j.copyWith(stage: GenJobStage.queued, note: text),
-            );
-            _pushIndeterminate(text, pos > 0 ? '#$pos' : '排队');
-          },
-          onWarning: (msg) => ref.read(genNoticeProvider.notifier).show(msg),
-          onStage: (note, pct) {
-            // **没有步数**那几段的文案:anima Modal 冷启动,以及付费档实例在
-            // 采样开始前下发的 stage_text(准备 LoRA / 加载模型)。
-            //
-            // 采样跑满之后的「取图中」不走这里 —— 它带着满读数,由 onProgress
-            // 连文案一起收下。之前那次是分两条回调发的,后到的读数把文案抹了。
-            //
-            // pct 每次都要重写(-1 也写):换阶段服务端就不再下发这个字段,
-            // 沿用上一条的话「加载模型」会顶着「拉 LoRA」留下的 100% 不动。
-            _patch(jobId, (j) => j.copyWith(note: note, prepPct: pct));
-            _pushIndeterminate(note, '生成中');
-          },
-          abort: abort,
-        );
-
-        await _storeResult(s, bytes, seed, jobId: jobId);
-        unawaited(
-          ref.read(anlasProvider.notifier).refresh(),
-        ); // 生成后刷新点数(对齐 web)
-        // nai5 出一张就扣一张自己的配额,顶栏那格得跟着动。其它模型不扣,
-        // 但也照拉 —— 免额度窗口开合、回充推进同样会让读数变。
-        unawaited(ref.read(naiQuotaProvider.notifier).refresh());
-        if (!_inFlow) {
-          _endIsland(success: true);
-          _kickQueue();
-        }
-        return GenOutcome.ok;
-      } on BackendException catch (e) {
-        if (abort.aborted) return _cancelled(jobId);
-        if (await _wait429(jobId, e.status, attempt429, abort)) {
-          attempt429++;
-          continue;
-        }
-        if (abort.aborted) return _cancelled(jobId);
-        logi(
-          '[gen/bot] 失败: ${e.message} (submitted=$submitted, sent=$requestSent)',
-        );
-        return _botFail(
-          jobId,
-          e.message,
-          (!submitted && !requestSent) || _rejectedOutright(e.status)
-              ? GenOutcome.notCharged
-              : GenOutcome.maybeCharged,
-        );
-      } catch (e) {
-        if (abort.aborted) return _cancelled(jobId);
-        logi('[gen/bot] 失败: $e (submitted=$submitted, sent=$requestSent)');
-        return _botFail(
-          jobId,
-          '生成失败:$e',
-          submitted || requestSent
-              ? GenOutcome.maybeCharged
-              : GenOutcome.notCharged,
-        );
-      }
-    }
-  }
-
-  /// 启用的 Vibe → 编码串+参数,直连/bot 共用(统一编码服务:内容寻址缓存
-  /// 优先,miss 按当前任务选定的授权线现场编码扣 2 Anlas)。
+  /// Vibe 编码先查缓存，未命中再使用当前账号现场编码。
   /// 纯编码 vibe(库导入、无原图)直接取当前模型的编码,取不到则跳过。
   Future<List<({String encoded, double strength, double infoExtracted})>>
-  _prepareVibes(
-    GenerateState s, {
-    required bool useBot,
-    String? token,
-    String? endpoint,
-  }) async {
+  _prepareVibes(GenerateState s, {String? token, String? endpoint}) async {
     final vibes = s.vibes.where((v) => v.enabled).toList();
     if (vibes.isEmpty) return const [];
     final model = naiModelId(s.params.model);
@@ -1640,7 +1290,6 @@ class GenerationNotifier extends Notifier<GenPool> {
           imageHash: hash,
           model: model,
           infoExtracted: v.infoExtracted,
-          useBot: useBot,
           token: token,
           endpoint: endpoint,
         );
@@ -1659,12 +1308,6 @@ class GenerationNotifier extends Notifier<GenPool> {
       ));
     }
     return out;
-  }
-
-  int _resolveSeed(String seedStr) {
-    final v = seedStr.trim();
-    if (v.isEmpty) return Random().nextInt(4294967296);
-    return int.tryParse(v) ?? Random().nextInt(4294967296);
   }
 
   /// 不确定态进度(排队中),≤~1/s 节流。[short] 是状态栏胶囊那几个字,
@@ -1687,76 +1330,48 @@ class GenerationNotifier extends Notifier<GenPool> {
 
   /// 图生图预处理结果,按源图对象 + 目标尺寸缓存:重抽、循环、队列续张不再重做
   /// 解码 / 缩放 / 编码。源图对象释放时跟着回收。
-  static final _img2imgCache =
-      Expando<({int w, int h, bool fit, String b64})>();
+  static final _img2imgCache = Expando<({int w, int h, String b64})>();
 
   /// 图生图底图:cover 到当前目标分辨率 → PNG base64。无底图返回 null。
   /// 快照带重绘任务时跳过(重绘与图生图互斥,inpaint 优先)。
-  Future<Img2ImgRef?> _processImg2Img(GenerateState s) async =>
-      (await _prepImg2Img(s))?.ref;
-
-  /// 同 [_processImg2Img]。[serverFit] = 后端能把底图放大到出图尺寸:不比出图尺寸
-  /// 大的底图直接发原图(fit 为 true),由后端 cover 放大。
-  Future<({Img2ImgRef ref, bool fit})?> _prepImg2Img(
-    GenerateState s, {
-    bool serverFit = false,
-  }) async {
+  Future<Img2ImgRef?> _processImg2Img(GenerateState s) async {
     if (s.inpaint != null) return null;
     final cfg = s.img2img;
     final img = cfg?.image;
     if (cfg == null || img == null) return null;
     final w = s.params.width, h = s.params.height;
-    var fit = false;
-    if (serverFit && isNaiImageFormat(img)) {
-      final (sw, sh) = imageSizeOf(img) ?? await decodeImageSize(img);
-      fit = sw * sh <= w * h;
-    }
     var b64 = _img2imgCache[img];
-    if (b64 == null || b64.w != w || b64.h != h || b64.fit != fit) {
-      final String data;
-      if (fit) {
-        data = base64Encode(img);
-      } else {
-        // 源图真带 alpha 才保住它:透明图垫黑底 = 把透明区烧成黑色,
-        // 而不透明图垫不垫都看不见(cover 铺满画布),维持旧行为即可。
-        final png = await coverResizePng(
-          img,
-          w,
-          h,
-          keepAlpha: await pngHasAlpha(img),
-        );
-        data = base64Encode(png);
-      }
-      b64 = (w: w, h: h, fit: fit, b64: data);
+    if (b64 == null || b64.w != w || b64.h != h) {
+      // 源图真带 alpha 才保住它:透明图垫黑底 = 把透明区烧成黑色,
+      // 而不透明图垫不垫都看不见(cover 铺满画布),维持旧行为即可。
+      final png = await coverResizePng(
+        img,
+        w,
+        h,
+        keepAlpha: await pngHasAlpha(img),
+      );
+      final data = base64Encode(png);
+      b64 = (w: w, h: h, b64: data);
       _img2imgCache[img] = b64;
     }
     return (
-      ref: (
-        image: b64.b64,
-        strength: cfg.strength,
-        noise: cfg.noise,
-        upscaledEnhance: cfg.upscaledEnhance,
-      ),
-      fit: fit,
+      image: b64.b64,
+      strength: cfg.strength,
+      noise: cfg.noise,
+      upscaledEnhance: cfg.upscaledEnhance,
     );
   }
 
-  /// 结果入库(直连/bot 共用):重绘先把成图混回原图,
+  /// 结果入库前先将重绘成图混回原图。
   /// 重绘任务统一打「重绘」角标;快照原样入库供「重新生成」复现。
-  /// 一次采样的产出入库。[batch] 是这一批的全部 PNG —— anima / krea 的
-  /// `batch_size` 让一次采样出 N 张(NAI 那条路恒为 1)。
-  ///
-  /// N 张各自成为一条图库记录,但**只有第 0 张可能抢画布**:
-  /// ① 它是「主」的那张(seed 直接对应它);
-  /// ② 后面几张跟着抢焦点的话,画布会在入库过程中连闪 N 次。
   Future<void> _storeResult(
     GenerateState s,
-    List<Uint8List> batch,
+    Uint8List bytes,
     int seed, {
     required String jobId,
   }) async {
-    if (batch.isEmpty) return;
-    if (s.inpaint != null) await _expectSendSize(s, batch.first);
+    if (bytes.isEmpty) return;
+    if (s.inpaint != null) await _expectSendSize(s, bytes);
     // 画布正跟着这条 → 出图后把画布交给成图;跟着别的(或在看历史)→ 只前插、
     // **不夺焦点**。并行之后这条最要紧:后台某一张出完就把你正看着的画面换掉,
     // 比不显示还糟。
@@ -1772,7 +1387,7 @@ class GenerationNotifier extends Notifier<GenPool> {
       jobId,
       (j) => j.copyWith(
         stage: GenJobStage.saving,
-        preview: batch.first,
+        preview: bytes,
         step: j.total > 0 ? j.total : 1,
         total: j.total > 0 ? j.total : 1,
         prepPct: -1,
@@ -1781,33 +1396,21 @@ class GenerationNotifier extends Notifier<GenPool> {
     );
     final origin = _runs[jobId]?.origin;
     final onResults = _runs[jobId]?.onResults;
-    final ids = <String>[];
-    for (var i = 0; i < batch.length; i++) {
-      ids.add(
-        await _storeOne(
-          s,
-          batch[i],
-          seed,
-          batchIndex: batch.length > 1 ? i : -1,
-          select: followed && i == 0,
-          galleryTarget: galleryTarget,
-          canSelect: () => _focusRevision == focusRevision,
-          // 重绘:贴回完就先把整图摆上去,不等写图库、缩略图那一串。入库用的是
-          // 同一份字节,换页那一帧图片缓存直接命中,不闪。
-          onBlended: i == 0
-              ? (png, w, h) => _patch(
-                  jobId,
-                  (j) => j.copyWith(
-                    preview: png,
-                    width: w,
-                    height: h,
-                    clearPaste: true,
-                  ),
-                )
-              : null,
-        ),
-      );
-    }
+    final id = await _storeOne(
+      s,
+      bytes,
+      seed,
+      select: followed,
+      galleryTarget: galleryTarget,
+      canSelect: () => _focusRevision == focusRevision,
+      // 重绘:贴回完就先把整图摆上去,不等写图库、缩略图那一串。入库用的是
+      // 同一份字节,换页那一帧图片缓存直接命中,不闪。
+      onBlended: (png, w, h) => _patch(
+        jobId,
+        (j) => j.copyWith(preview: png, width: w, height: h, clearPaste: true),
+      ),
+    );
+    final ids = [id];
     _remove(jobId);
     onResults?.call(ids);
     if (origin != null) _recordHistory(origin, ids);
@@ -1853,12 +1456,11 @@ class GenerationNotifier extends Notifier<GenPool> {
     );
   }
 
-  /// 批里的一张入库(重绘贴回 + 落盘),返回图库 id。[batchIndex] < 0 = 不是批次产物。
+  /// 贴回重绘结果并保存，返回图库 ID。
   Future<String> _storeOne(
     GenerateState s,
     Uint8List bytes,
     int seed, {
-    required int batchIndex,
     required bool select,
     required GallerySaveTarget galleryTarget,
     required bool Function() canSelect,
@@ -1889,7 +1491,7 @@ class GenerationNotifier extends Notifier<GenPool> {
         logd('[gen] inpaint blend failed: $e'); // 混合失败退化为成图原样入库
       }
     } else if (imageSizeOf(bytes) case (final pw, final ph)) {
-      // 按成图实际尺寸记:Max 放大重绘、Anima 重绘放大的出图都比请求宽高大
+      // 按成图实际尺寸记录放大重绘的结果。
       w = pw;
       h = ph;
     }
@@ -1898,12 +1500,10 @@ class GenerationNotifier extends Notifier<GenPool> {
         .addResultToGallery(
           target: galleryTarget,
           canSelect: canSelect,
-          notify: batchIndex <= 0,
           bytes: out,
           width: w,
           height: h,
           seed: seed,
-          batchIndex: batchIndex,
           badge: job != null ? ResultBadge.inpaint : ResultBadge.none,
           // 「按住对比」要拿原图,只记 id —— 源图本来就在库里。
           inpaintFrom: job?.sourceId,
@@ -1913,62 +1513,21 @@ class GenerationNotifier extends Notifier<GenPool> {
     return r.id;
   }
 
-  /// Krea 风格参考:每张启用的下采样成 JPEG base64。非 krea 模型返回空
-  /// (数据本身留在工作区,切回来还在;剥离层也会先把不可见模块的清掉)。
-  Future<List<String>> _processKreaStyleRefs(GenerateState s) async {
-    if (!isKreaModel(s.params.model)) return const [];
-    final refs = s.activeKreaStyleRefs;
-    if (refs.isEmpty) return const [];
-    final out = <String>[];
-    for (final r in refs) {
-      final jpg = await styleRefResizeJpg(
-        r.image!,
-        maxDim: kKreaStyleRefMaxDim,
-      );
-      out.add(base64Encode(jpg));
-    }
-    return out;
-  }
-
-  /// 角色参考图处理后的 base64,按原图字节对象分模型与是否由后端缩放独立缓存。
+  /// 角色参考图处理后的 base64，按原图字节对象和模型缓存。
   static final _cr45Memo = Expando<Future<String>>();
   static final _crV5Memo = Expando<Future<String>>();
-  static final _cr45FitMemo = Expando<Future<String>>();
-  static final _crV5FitMemo = Expando<Future<String>>();
 
   Future<String> _encodeCharRef(
     Uint8List src, {
     required bool useBucket,
-    required bool serverFit,
   }) async {
-    if (serverFit && isNaiImageFormat(src)) {
-      final (sw, sh) = imageSizeOf(src) ?? await decodeImageSize(src);
-      if (shouldPreferRawCharRef(
-        srcW: sw,
-        srcH: sh,
-        srcBytes: src.length,
-        useBucket: useBucket,
-      )) {
-        return base64Encode(src);
-      }
-      final png = useBucket
-          ? await crBucketResizePng(src)
-          : await crResizePng(src);
-      if (sw * sh <= kRawCharRefMaxPixels && src.length < png.length) {
-        return base64Encode(src);
-      }
-      return base64Encode(png);
-    }
     final png = useBucket
         ? await crBucketResizePng(src)
         : await crResizePng(src);
     return base64Encode(png);
   }
 
-  Future<List<CharRefPayload>> _processCharRefs(
-    GenerateState s, {
-    bool serverFit = false,
-  }) async {
+  Future<List<CharRefPayload>> _processCharRefs(GenerateState s) async {
     final model = s.params.model;
     final refs = effectiveCrRefs(
       s.charRefs,
@@ -1977,16 +1536,13 @@ class GenerationNotifier extends Notifier<GenPool> {
     ).where((r) => r.image != null).toList();
     if (refs.isEmpty) return const [];
     final useBucket = crUsesBucketResize(model);
-    final memo = serverFit
-        ? (useBucket ? _crV5FitMemo : _cr45FitMemo)
-        : (useBucket ? _crV5Memo : _cr45Memo);
+    final memo = useBucket ? _crV5Memo : _cr45Memo;
     final out = <CharRefPayload>[];
     for (final r in refs) {
       final src = r.image!;
       final Future<String> b64 = memo[src] ??= _encodeCharRef(
         src,
         useBucket: useBucket,
-        serverFit: serverFit,
       );
       final String image;
       try {

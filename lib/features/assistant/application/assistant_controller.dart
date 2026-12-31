@@ -15,7 +15,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import '../../../core/app_info.dart' show kAppVersion;
-import '../../../core/auth/bot_session_store.dart';
 import '../../../core/live_progress/live_progress.dart';
 import '../../../core/net/backend_config.dart';
 import '../../../core/net/anlas_provider.dart';
@@ -33,8 +32,6 @@ import '../../generate/cost.dart' show estimateCost;
 import '../../generate/generate_state.dart';
 import '../../generate/generation_controller.dart' show generationProvider;
 import '../../generate/models.dart' show GenerateState, imageSizeOf;
-import '../../inspiration/public_tags.dart'
-    show mergeMineTags, myPublicTagsProvider, publicTagsProvider;
 import '../../inspiration/tag_library.dart';
 import '../../inspiration/tag_models.dart';
 import '../agent_model.dart';
@@ -250,11 +247,7 @@ final assistantLiveProvider =
 
 /// 创建单轮对话运行时的工厂；默认走 [agentRuntimeFor]。
 typedef AgentRuntimeFactory = AgentRuntime Function({
-  required CustomEndpoint? endpoint,
-  required String backendBase,
-  required String sessionId,
-  required String backendModel,
-  required String imageModel,
+  required CustomEndpoint endpoint,
   TagLookup? offline,
   OnlineTags? online,
   WebAccess? web,
@@ -288,12 +281,6 @@ List<Map<String, String>> buildConversationHistory(
   int historyTurns = 0,
   int keepFences = _keepFences,
 }) => replayHistory(msgs, turns: historyTurns, keepFences: keepFences).entries;
-
-/// 发一轮时等公共库列表(我发布的画风 / OC)最多多久,过了这轮只用本机条目。
-const _publicLibraryWait = Duration(seconds: 5);
-
-/// 等后端图像模型列表最多多久,过了只看自定义接口。
-const _imageChannelsWait = Duration(seconds: 5);
 
 /// 发问那一刻的编辑范围:不让改的([ToolSettings.locked])、其中不给看的,和当时画布
 /// 的完整一份(锁着的提示词在提议上照它显示,只留在本机)。
@@ -499,18 +486,14 @@ class AssistantController extends Notifier<AssistantState> {
   /// 已完成回合的对话历史,按「上下文轮数」截好(见 [replayHistory])。
   ///
   /// 自定义接口逐字回放记着原样往返的那几轮,请求一轮接一轮往后写,隐式缓存接得上。
-  /// 后端渠道照旧拼:那头自己按 user 数轮、自己管缓存,塞进查资料的来回会数乱。
   ReplayHistory _history() => replayHistory(
     state.msgs,
     turns: assistantSettingsOf(ref).historyTurns,
     keepFences: _keepFences,
-    exact: ref.read(assistantEndpointProvider) != null,
+    exact: true,
   );
 
-  /// 用户自己那份画师串 / OC,和灵感页「我的」同一份:本机条目 + 公共库里我发布、
-  /// 本机没副本的(见 [mergeMineTags])。
-  ///
-  /// 公共库列表拉取失败或超时时回落读取已持久化的 [myPublicTagsProvider]。
+  /// 为助手准备本机灵感库中的画师串和角色。
   Future<({List<Map<String, dynamic>> artists, List<Map<String, dynamic>> ocs})>
   _webLibrary() async {
     TagLibraryState? lib;
@@ -519,42 +502,14 @@ class AssistantController extends Notifier<AssistantState> {
     } catch (_) {
       lib = null;
     }
-    String? myId;
-    try {
-      myId = (await ref.read(botSessionProvider.future))?.botUserId;
-    } catch (_) {}
-    if (lib == null && myId == null) {
+    if (lib == null) {
       return (
         artists: const <Map<String, dynamic>>[],
         ocs: const <Map<String, dynamic>>[],
       );
     }
-    Future<List<TagEntry>> mine(TagCategory c) async {
-      List<TagEntry>? pub;
-      if (myId != null) {
-        try {
-          pub = await ref
-              .read(publicTagsProvider(c).future)
-              .timeout(_publicLibraryWait);
-        } catch (_) {}
-        if (pub == null) {
-          try {
-            final cached = await ref
-                .read(myPublicTagsProvider.future)
-                .timeout(_publicLibraryWait);
-            pub = cached[c];
-          } catch (_) {
-            pub = ref.read(myPublicTagsProvider).value?[c];
-          }
-        }
-      }
-      return mergeMineTags(lib?.of(c) ?? const <TagEntry>[], myId, pub);
-    }
-
-    final (artists, ocs) = await (
-      mine(TagCategory.artist),
-      mine(TagCategory.character),
-    ).wait;
+    final artists = lib.of(TagCategory.artist);
+    final ocs = lib.of(TagCategory.character);
     return (
       artists: [
         for (final e in artists)
@@ -565,7 +520,7 @@ class AssistantController extends Notifier<AssistantState> {
         for (final e in ocs)
           if (e.positive.trim().isNotEmpty)
             {
-              // 没发布过的本地 OC 没有 en_name,拿本地 id 顶上(只当键用)
+              // 旧副本沿用原有标识，其他条目使用本地 ID。
               'en_name': e.publicId ?? e.id,
               'zh_name': e.name,
               'zh_aliases': e.aliases,
@@ -615,7 +570,6 @@ class AssistantController extends Notifier<AssistantState> {
     String? queuedId,
   }) async {
     final sessionEpoch = _sessionEpoch;
-    // 选着可用图像模型时直接走图像模型，失效时平滑回落到对话模型
     final imageChoice = ref.read(assistantImageModelProvider);
     if (imageChoice != null) {
       return _sendImage(
@@ -628,27 +582,15 @@ class AssistantController extends Notifier<AssistantState> {
     // 界面已经挡了,这儿再挡一道:自动生成、重试这些不经过界面
     final model = ref.read(generateProvider).params.model;
     if (!assistantSupportsModel(model)) {
-      _pushError(l10nNow.assistantNoModal, dropQueuedId: queuedId);
+      _pushError(l10nNow.assistantModelUnsupported, dropQueuedId: queuedId);
       return;
     }
 
     final base = ref.read(backendBaseProvider).value ?? '';
-    var sid = '';
-    try {
-      sid = (await ref.read(botSessionProvider.future))?.sessionId ?? '';
-    } catch (_) {}
-    if (!ref.mounted || sessionEpoch != _sessionEpoch) return;
     final endpoint = ref.read(assistantEndpointProvider);
-    // 没有 Bot 授权时后端那条只能用免费模型:列表得先到货才知道是哪条
-    if (sid.isEmpty && endpoint == null) {
-      try {
-        await ref.read(agentModelsProvider.future);
-      } catch (_) {}
-      if (!ref.mounted || sessionEpoch != _sessionEpoch) return;
-      if (ref.read(assistantModelKeyProvider).isEmpty) {
-        _pushError(l10nNow.builtinModelUnavailable, dropQueuedId: queuedId);
-        return;
-      }
+    if (endpoint == null) {
+      _pushError(l10nNow.pickEndpointFirst, dropQueuedId: queuedId);
+      return;
     }
 
     // 历史必须在把这条 user 消息追进去之前取
@@ -666,7 +608,7 @@ class AssistantController extends Notifier<AssistantState> {
     // 整个拿掉,也不再拉着画布一起发;只剩隐藏的内容时等于没画布。
     final g = ref.read(generateProvider);
     if (!assistantSupportsModel(g.params.model)) {
-      _pushError(l10nNow.assistantNoModal, dropQueuedId: queuedId);
+      _pushError(l10nNow.assistantModelUnsupported, dropQueuedId: queuedId);
       return;
     }
     final locked = toolSettings.locked;
@@ -727,24 +669,16 @@ class AssistantController extends Notifier<AssistantState> {
     final WebAccess web = HttpWebAccess(cfg);
     final runtime = ref.read(agentRuntimeFactoryProvider)(
       endpoint: endpoint,
-      backendBase: base,
-      sessionId: sid,
-      backendModel: ref.read(assistantModelKeyProvider),
-      imageModel: imageModel,
       offline: ref.read(offlineTagsProvider),
       online: base.isEmpty
           ? null
-          : CompletionOnlineTags(
-              ref.read(tagCompletionProvider),
-              sessionId: sid,
-            ),
+          : CompletionOnlineTags(ref.read(tagCompletionProvider)),
       web: web,
     );
     // 记录跟着这条提问一起开:下面还要等灵感库、规则,这期间按了停止也得收尾
     final trace = _traces.begin(route: runtime.route, userText: trimmed);
     // 回复底下那行用量注明是哪个模型回的:中途换了模型,前面的照旧
-    final modelName =
-        ref.read(assistantModelProvider)?.name ?? endpoint?.model ?? '';
+    final modelName = ref.read(assistantModelProvider)?.name ?? endpoint.model;
 
     final lib = await _webLibrary();
     if (!ref.mounted || seq != _seq) return;
@@ -911,13 +845,6 @@ class AssistantController extends Notifier<AssistantState> {
           onError: (Object e) {
             if (!ref.mounted || seq != _seq) return;
             if (identical(_runAbort, abort)) _runAbort = null;
-            // 没授权被后端拒了:多半是那条免费模型刚被收回,重取列表
-            if (sid.isEmpty &&
-                endpoint == null &&
-                e is AgentFailure &&
-                (e.status == 401 || e.status == 403)) {
-              ref.invalidate(agentModelsProvider);
-            }
             _pushError('$e');
           },
           onDone: () {
@@ -932,8 +859,7 @@ class AssistantController extends Notifier<AssistantState> {
 
   /// 「用的哪个模型」,调试记录用。自定义接口只记名字、格式、模型和域名,不记密钥。
   Map<String, Object?> _modelSnapshot(CustomEndpoint? e) => e == null
-      // 空串 = 后端的全局默认
-      ? {'model': ref.read(assistantModelKeyProvider)}
+      ? const {}
       : {
           'endpoint': {
             'name': e.name,
@@ -1081,18 +1007,14 @@ class AssistantController extends Notifier<AssistantState> {
     return sum;
   }
 
-  /// 补负面用的画师串条目:本机画风库 + 公共库里我发布的画风。
+  /// 补负面用的画师串条目:本机画风库。
   List<TagEntry> _libArtists() {
     final local = <TagEntry>[
       for (final e
           in ref.read(tagLibraryProvider).value?.entries ?? const <TagEntry>[])
         if (e.category == TagCategory.artist) e,
     ];
-    final myId = ref.read(botSessionProvider).value?.botUserId;
-    final pub =
-        ref.read(publicTagsProvider(TagCategory.artist)).value ??
-        ref.read(myPublicTagsProvider).value?[TagCategory.artist];
-    return mergeMineTags(local, myId, pub);
+    return local;
   }
 
   void _finish(
@@ -1360,15 +1282,7 @@ class AssistantController extends Notifier<AssistantState> {
     bool Function()? keep,
   }) async {
     final images = [for (final b in attached) await prepareLlmImage(b)];
-    var sid = '';
-    try {
-      sid = (await ref.read(botSessionProvider.future))?.sessionId ?? '';
-    } catch (_) {}
-    final gen = imageGenClientFor(
-      choice,
-      backendBase: ref.read(backendBaseProvider).value ?? '',
-      sessionId: sid,
-    );
+    final gen = imageGenClientFor(choice);
     final ImageGenInput input = (
       prompt: spec.prompt,
       images: images,
@@ -1399,21 +1313,14 @@ class AssistantController extends Notifier<AssistantState> {
     return r.id;
   }
 
-  /// 全部图像模型。后端渠道列表最多等 [_imageChannelsWait]。
   Future<List<ImageModelChoice>> _imageChoices() async {
-    PlanaImageChannels? plana;
-    try {
-      plana = await ref
-          .read(planaImageChannelsProvider.future)
-          .timeout(_imageChannelsWait);
-    } catch (_) {}
     List<CustomEndpoint> endpoints;
     try {
       endpoints = await ref.read(customEndpointsProvider.future);
     } catch (_) {
       endpoints = const [];
     }
-    return imageModelChoices(plana, endpoints);
+    return imageModelChoices(endpoints);
   }
 
   /// 「自动写入创作页」/「出词后自动生成」两个开关的落点:先导入再出图。

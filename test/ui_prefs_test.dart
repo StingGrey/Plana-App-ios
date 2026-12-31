@@ -9,7 +9,6 @@ void main() {
     const p = UiPrefs(
       statsRange: 'month',
       toolsTab: 2,
-      genSettingsTab: 'comfy',
       completionByHeat: false,
       galleryDaysFilter: 7,
       galleryColumns: 5,

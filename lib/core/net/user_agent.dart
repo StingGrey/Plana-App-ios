@@ -2,7 +2,7 @@
 ///
 /// Danbooru 在论坛公告「PSA for API users/developers: update your user agent」
 /// 里要求调接口的程序在 UA 里写明「是谁的程序」:带上 `user #<账号 ID>`,形如
-/// `MyDanbooruBot/0.1.0; user #123`。站方靠它把正常 App 和恶意爬虫分开(反爬
+/// `ExampleApp/0.1.0; user #123`。站方靠它把正常 App 和恶意爬虫分开(反爬
 /// 收紧时不误伤),限流出问题也能找到人。
 ///
 /// - 名字、版本、源码地址对所有站点都一样([kPlanaUserAgent]);

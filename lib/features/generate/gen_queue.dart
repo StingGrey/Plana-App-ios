@@ -421,7 +421,6 @@ class GenQueueNotifier extends Notifier<GenQueueState> {
     GenOutcome.cancelled => '已取消',
     GenOutcome.notCharged => '请求未受理',
     GenOutcome.maybeCharged => '生成失败，可能已扣点',
-    GenOutcome.rejected => '额度或资格不足',
     GenOutcome.ok => '完成',
   };
 }

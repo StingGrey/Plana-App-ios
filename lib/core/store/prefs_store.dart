@@ -41,12 +41,9 @@ class PrefsStore {
   /// **新增非机密设置项时必须登记在这里** —— 漏登记的后果是老用户升级后
   /// 那一项静默回落默认值(旧值还躺在 secure storage 里,再没人读)。
   ///
-  /// 反过来,NAI Key / `bot_session` / 助手自填接口这些真凭据**不要加进来**,
+  /// 反过来,NAI Key / 助手自填接口这些真凭据**不要加进来**,
   /// 它们走 `CredentialStore`。
-  ///
-  /// `auth_mode` 只是「选了哪种接入」,不是机密,2026-10 起也搬过来:留在加密
-  /// 存储里的话,Keystore 一出事它就跟凭据一起没了,用户每次冷启动都被踢回
-  /// 首启引导。
+  /// 旧版接入方式仅供首次凭据迁移判断，随后移除。
   static const migrateKeys = <String>[
     'theme_settings',
     'editor_settings',

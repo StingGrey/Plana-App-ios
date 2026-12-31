@@ -1,14 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:plana_app/core/auth/bot_session_store.dart';
 import 'package:plana_app/core/theme/app_theme.dart';
 import 'package:plana_app/features/editor/data/tag_translation_service.dart';
-import 'package:plana_app/features/inspiration/public_tags.dart';
 import 'package:plana_app/features/inspiration/tag_library.dart';
 import 'package:plana_app/features/inspiration/tag_models.dart';
 import 'package:plana_app/features/inspiration/widgets/char_pick_sheet.dart';
-import 'package:plana_app/features/inspiration/widgets/scope_seg_tabs.dart';
 import 'package:plana_app/features/inspiration/widgets/tag_card.dart';
 import 'package:plana_app/features/inspiration/widgets/tag_filter_chips.dart';
 
@@ -29,27 +26,19 @@ const _favorite = TagEntry(
   origin: TagOrigin.favorited,
   publicId: 'favorite',
 );
-const _public = TagEntry(
-  id: 'pub_other',
-  category: TagCategory.character,
-  name: '公共角色',
-  positive: 'red hair',
-  publicId: 'other',
-  createdBy: 'someone-else',
-);
-const _ownedPublic = TagEntry(
+const _saved = TagEntry(
   id: 'pub_owned',
   category: TagCategory.character,
-  name: '我发布的角色',
+  name: '旧版保存的角色',
   positive: 'black hair',
   publicId: 'owned',
-  createdBy: 'me',
+  origin: TagOrigin.created,
 );
 
 class _Library extends TagLibrary {
   @override
   Future<TagLibraryState> build() async => TagLibraryState(
-    entries: const [_mine, _favorite],
+    entries: const [_mine, _favorite, _saved],
     pools: {
       TagCategory.character: ['常用', '空标签'],
     },
@@ -74,12 +63,6 @@ class _Library extends TagLibrary {
   }
 }
 
-class _Session extends BotSessionNotifier {
-  @override
-  Future<BotSession?> build() async =>
-      const BotSession(sessionId: 'test', botUserId: 'me');
-}
-
 class _Harness {
   _Harness(this.container);
   final ProviderContainer container;
@@ -99,11 +82,6 @@ Future<_Harness> _open(WidgetTester tester, {int max = 3}) async {
   final container = ProviderContainer(
     overrides: [
       tagLibraryProvider.overrideWith(_Library.new),
-      botSessionProvider.overrideWith(_Session.new),
-      publicTagsProvider(
-        TagCategory.character,
-      ).overrideWith((_) async => const [_public, _ownedPublic]),
-      tagAuthorNamesProvider.overrideWith((_) async => const {}),
       tagTranslationServiceProvider.overrideWith((ref) {
         final service = TagTranslationService(enabled: false, baseUrl: '');
         ref.onDispose(service.dispose);
@@ -148,7 +126,6 @@ void main() {
   for (final max in [1, 3]) {
     testWidgets('没有库切换，仅我的角色可${max == 1 ? '替换' : '勾选'}', (tester) async {
       final harness = await _open(tester, max: max);
-      expect(find.byType(ScopeSegTabs), findsNothing);
       expect(find.byType(TabBarView), findsNothing);
       expect(find.text('公共库'), findsNothing);
       expect(_card('pub_other'), findsNothing);
@@ -214,7 +191,7 @@ void main() {
     expect(_card('mine'), findsOneWidget);
   });
 
-  testWidgets('收藏的和我发布的角色仍能多选，按选择顺序加入', (tester) async {
+  testWidgets('收藏的和旧版保存的角色仍能多选，按选择顺序加入', (tester) async {
     final harness = await _open(tester);
     await tester.tap(_card('favorite'));
     await tester.tap(_card('pub_owned'));

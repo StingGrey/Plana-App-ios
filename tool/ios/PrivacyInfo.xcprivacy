@@ -12,7 +12,7 @@
   - 系统启动时间:Dart 的 Stopwatch 计耗时(35F9.1,只算两次之间的间隔)
 
   NSPrivacyCollectedDataTypes 只覆盖「开发者自己收集」的数据。提交 App Store 前
-  请按实际情况补:Bot 模式会把提示词与参考图发到你配置的后端。
+  请按实际使用的接口和数据处理方式核对隐私声明。
 -->
 <plist version="1.0">
 <dict>

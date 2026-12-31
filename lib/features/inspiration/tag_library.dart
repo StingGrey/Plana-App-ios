@@ -160,8 +160,9 @@ class TagLibrary extends AsyncNotifier<TagLibraryState> {
               _sweepOrphanPreviews,
             ),
           );
-          return s;
+          return await _migrateCachedTags(s, j);
         }
+        return const TagLibraryState();
       }
     } catch (_) {
       // 损坏 → 空库(条目无二进制本体,无从重建)。坏文件留一份,别让下一次
@@ -171,8 +172,73 @@ class TagLibrary extends AsyncNotifier<TagLibraryState> {
           '${_file.path}.bad-${DateTime.now().millisecondsSinceEpoch}',
         );
       } catch (_) {}
+      return const TagLibraryState();
     }
-    return const TagLibraryState();
+    return _migrateCachedTags(const TagLibraryState(), const {'version': 1});
+  }
+
+  /// 旧版单独缓存了本人发布的角色和画风。保留图库索引记录的条目 ID，
+  /// 本机已有的同 ID 条目优先。仅追加新行，原文件中的其他字段原样保留。
+  Future<TagLibraryState> _migrateCachedTags(
+    TagLibraryState local,
+    Map<String, dynamic> data,
+  ) async {
+    final cache = File('${_file.parent.path}/my_public_tags.json');
+    final rows = data['entries'] ?? const [];
+    if (rows is! List) return local;
+    final added = <TagEntry>[];
+    try {
+      if (!await cache.exists()) return local;
+      final cached = jsonDecode(await cache.readAsString());
+      if (cached is! Map) return local;
+      final ids = {for (final e in local.entries) e.id};
+      for (final category in [TagCategory.character, TagCategory.artist]) {
+        // 旧缓存用枚举名 artist，本机库序列化时用 artist-style。
+        final entries = cached[category.name];
+        if (entries is! List) continue;
+        for (final row in entries) {
+          if (row
+              case {
+                'id': final String id,
+                'name': final String name,
+                'positive': final String positive,
+              }
+              when id.trim().isNotEmpty &&
+                  name.trim().isNotEmpty &&
+                  positive.trim().isNotEmpty &&
+                  ids.add(id)) {
+            added.add(
+              TagEntry(
+                id: id,
+                category: category,
+                name: name,
+                positive: positive,
+                createdBy: row['createdBy'] is String ? row['createdBy'] : null,
+                origin: TagOrigin.created,
+              ),
+            );
+          }
+        }
+      }
+      if (added.isNotEmpty) {
+        await writeStringAtomic(
+          _file,
+          jsonEncode({
+            ...data,
+            'entries': [...rows, for (final e in added) e.toJson()],
+          }),
+        );
+      }
+      // 写入成功后才归档，避免用户删除条目后重启又被导入。
+      await cache.rename('${cache.path}.migrated');
+    } on FileSystemException {
+      // 写入失败仍可在本次使用，保留旧缓存供下次重试。
+    } on FormatException {
+      return local;
+    }
+    return added.isEmpty
+        ? local
+        : local.copyWith(entries: [...local.entries, ...added]);
   }
 
   static List<String> _strs(Object? v) => [
@@ -381,162 +447,6 @@ class TagLibrary extends AsyncNotifier<TagLibraryState> {
       final candidate = n == 1 ? '$base (副本)' : '$base (副本 $n)';
       if (!names.contains(candidate)) return candidate;
     }
-  }
-
-  /// 公共条目是否已收藏(同分类下 publicId 或同名任一命中)。
-  bool isCollected(TagCategory c, {String? publicId, required String name}) {
-    for (final e in _s.entries) {
-      if (e.category != c) continue;
-      if (publicId != null && e.publicId == publicId) return true;
-      if (e.name == name) return true;
-    }
-    return false;
-  }
-
-  static int _idSeq = 0;
-
-  static String _favId() {
-    final ts = DateTime.now().millisecondsSinceEpoch;
-    final seq = (_idSeq++).toRadixString(36);
-    final r = Random().nextInt(36 * 36 * 36).toRadixString(36).padLeft(3, '0');
-    return 'fav_${ts}_${seq}_$r';
-  }
-
-  static int _findLocalIndex(List<TagEntry> list, TagEntry item) {
-    final byId = list.indexWhere((e) => e.id == item.id);
-    if (byId >= 0) return byId;
-    if (item.publicId != null) {
-      final byPub = list.indexWhere(
-        (e) => e.category == item.category && e.publicId == item.publicId,
-      );
-      if (byPub >= 0) return byPub;
-    }
-    return list.indexWhere(
-      (e) => e.category == item.category && e.name == item.name,
-    );
-  }
-
-  /// 收藏公共条目为本地副本;重复收藏返回 false。
-  /// 老数据(同名但没记 publicId)顺手补上归属信息——「按机会迁移」,
-  /// 对齐 web,否则去重与「收藏副本只读」判定会漏。
-  Future<bool> collect(TagEntry publicEntry) async {
-    for (final e in _s.entries) {
-      if (e.category != publicEntry.category) continue;
-      final hit =
-          (publicEntry.publicId != null &&
-              e.publicId == publicEntry.publicId) ||
-          e.name == publicEntry.name;
-      if (!hit) continue;
-      if (e.publicId == null && publicEntry.publicId != null) {
-        await upsert(
-          e.copyWith(
-            publicId: publicEntry.publicId,
-            origin: TagOrigin.favorited,
-          ),
-        );
-      }
-      return false;
-    }
-    await upsert(
-      TagEntry(
-        id: _favId(),
-        category: publicEntry.category,
-        name: publicEntry.name,
-        positive: publicEntry.positive,
-        negative: publicEntry.negative,
-        aliases: publicEntry.aliases,
-        models: publicEntry.models,
-        recipe: publicEntry.recipe,
-        origin: TagOrigin.favorited,
-        publicId: publicEntry.publicId,
-        previews: publicEntry.previews,
-        createdAt: DateTime.now().millisecondsSinceEpoch,
-        createdBy: publicEntry.createdBy,
-      ),
-    );
-    return true;
-  }
-
-  /// 批量收藏公共条目(或已存在的本地条目)并加入指定标签,一次落盘。
-  /// 已在本地的条目保留原数据并补上 [tag];未在本地的先收为副本再带上 [tag]。
-  /// 标签同步写入该分类标签池。返回 (新增到本地数, 本次新打上该标签数)。
-  Future<({int collected, int tagged})> collectWithTag(
-    TagCategory cat,
-    Iterable<TagEntry> entries,
-    String tag, {
-    String? myUserId,
-  }) async {
-    final t = tag.trim();
-    if (t.isEmpty) return (collected: 0, tagged: 0);
-
-    final list = [..._s.entries];
-    final nextPools = _s.knownTags(cat).contains(t)
-        ? _s.pools
-        : {
-            ..._s.pools,
-            cat: [..._s.poolOf(cat), t],
-          };
-
-    var collected = 0;
-    var tagged = 0;
-    var dirty = !identical(nextPools, _s.pools);
-
-    for (final item in entries) {
-      if (item.category != cat) continue;
-      final isMine =
-          myUserId != null &&
-          myUserId.isNotEmpty &&
-          item.createdBy == myUserId;
-      final idx = _findLocalIndex(list, item);
-      if (idx >= 0) {
-        var existing = list[idx];
-        var changed = false;
-        if (existing.publicId == null && item.publicId != null) {
-          existing = existing.copyWith(
-            publicId: item.publicId,
-            origin: isMine ? TagOrigin.created : TagOrigin.favorited,
-          );
-          changed = true;
-        }
-        if (!existing.tags.contains(t)) {
-          existing = existing.copyWith(tags: [...existing.tags, t]..sort());
-          changed = true;
-          tagged++;
-        }
-        if (changed) {
-          list[idx] = existing;
-          dirty = true;
-        }
-      } else {
-        final now = DateTime.now().millisecondsSinceEpoch;
-        list.add(
-          TagEntry(
-            id: isMine ? newId(cat) : _favId(),
-            category: item.category,
-            name: item.name,
-            positive: item.positive,
-            negative: item.negative,
-            aliases: item.aliases,
-            tags: [t],
-            models: item.models,
-            recipe: item.recipe,
-            origin: isMine ? TagOrigin.created : TagOrigin.favorited,
-            publicId: item.publicId,
-            previews: item.previews,
-            createdAt: isMine && item.createdAt > 0 ? item.createdAt : now,
-            createdBy: item.createdBy,
-          ),
-        );
-        collected++;
-        tagged++;
-        dirty = true;
-      }
-    }
-
-    if (dirty) {
-      await _set(_s.copyWith(entries: list, pools: nextPools));
-    }
-    return (collected: collected, tagged: tagged);
   }
 
   // ---- 自定义类别 / 页签排列 ----

@@ -23,7 +23,6 @@ import 'package:plana_app/features/generate/canvas_models.dart';
 import 'package:plana_app/features/generate/models.dart';
 import 'package:plana_app/features/inpaint/censor_detect.dart';
 import 'package:plana_app/features/inpaint/inpaint_ops.dart';
-import 'package:plana_app/features/lora/lora_install_queue.dart';
 
 Directory _tempRoot(String prefix) {
   final root = Directory.systemTemp.createTempSync(prefix);
@@ -92,19 +91,10 @@ class _MapMeta implements OfflineTagMeta {
   int? countOf(String key) => null;
 }
 
-class _SeededLoraQueue extends LoraInstallQueue {
-  _SeededLoraQueue(this._initial);
-
-  final List<LoraInstallJob> _initial;
-
-  @override
-  List<LoraInstallJob> build() => _initial;
-}
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('1. 检索回填并发、画布历史容错与 LoRA 队列精准清理', () {
+  group('1. 检索回填并发、画布历史容错', () {
     test('GallerySearchNotifier 回填期间 put 新图不被陈旧快照抹除，removeAll 不复活', () async {
       final root = _tempRoot('plana_search_race_');
       for (var i = 0; i < 220; i++) {
@@ -174,45 +164,6 @@ void main() {
         ['r1'],
       );
       expect(histFile.readAsStringSync(), '{corrupted_json');
-    });
-
-    test('LoraInstallQueueNotifier.removeFinished 仅摘除指定已完成任务', () {
-      final c = ProviderContainer(
-        overrides: [
-          loraInstallQueueProvider.overrideWith(
-            () => _SeededLoraQueue(const [
-              LoraInstallJob(
-                versionId: 101,
-                name: 'A',
-                status: LoraInstallStatus.done,
-                lrId: 'lr_a',
-              ),
-              LoraInstallJob(
-                versionId: 102,
-                name: 'B',
-                status: LoraInstallStatus.done,
-                lrId: 'lr_b',
-              ),
-              LoraInstallJob(
-                versionId: 103,
-                name: 'C',
-                status: LoraInstallStatus.installing,
-              ),
-            ]),
-          ),
-        ],
-      );
-      addTearDown(c.dispose);
-
-      c.read(loraInstallQueueProvider.notifier).removeFinished(101);
-      final ids = [for (final j in c.read(loraInstallQueueProvider)) j.versionId];
-      expect(ids, [102, 103]);
-      // 对进行中任务调用 removeFinished 不得摘除
-      c.read(loraInstallQueueProvider.notifier).removeFinished(103);
-      expect(
-        [for (final j in c.read(loraInstallQueueProvider)) j.versionId],
-        [102, 103],
-      );
     });
 
     test('LiveProgress 终态后 update/重复 finish 均被拦截', () async {

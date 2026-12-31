@@ -113,9 +113,7 @@ class _PromptCardState extends ConsumerState<PromptCard> {
       if (!on) _exitSelect();
     });
     final selecting = _selecting && sections.isNotEmpty;
-    // web totalTokenCount 口径:主串 + 启用分区 + 启用角色串 + 激活预设(都实际
-    // 参与生成)。角色串取 countedCharactersProvider —— 模块不可见(anima 等)
-    // 时为空,不然会出现「切到 anima 计数凭空变大」的幽灵。
+    // 仅统计参与生成的主体、分区、角色和预设。
     final tok = ref.watch(naiTokenizerProvider).value;
     final preset = ref.watch(activePromptPresetProvider);
     final chars = ref.watch(countedCharactersProvider);

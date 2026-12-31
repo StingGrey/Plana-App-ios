@@ -236,18 +236,12 @@ EncodedNaiBody encodeNaiBodyWithCache(
 ///                      不再免费、转扣 Anlas,回充过 0 自动恢复
 /// - [secondsToNextPct] 距下一次 +1% 回充还剩多少秒(回充纯时间驱动,与是否在
 ///                      花 Anlas 无关,充满 100% 封顶,没有「周/月」周期)
-/// - [accounts]         这块额度合了几个号。直连线恒 1;bot 线是服务端主池里
-///                      Opus 号的个数,那时 [percent] 是**平均水位** —— 界面上
-///                      的读数和折算张数都要乘回号数(每个号满值都是 ≈1730 张),
-///                      换算一律走 [NaiUsageX],别直接读这个字段去画
 /// - [purchasedPercent] 单独购买的 Extra Usage(Opus Usage Boost,每个 +100%,
-///                      最多 400%)。不回充,常规额度用完才扣它;多号时同 [percent]
-///                      是平均值
+///                      最多 400%)。常规额度用完后才扣加购额度。
 typedef NaiUsage = ({
   double percent,
   bool isNegative,
   int secondsToNextPct,
-  int accounts,
   double purchasedPercent,
 });
 
@@ -256,10 +250,6 @@ typedef NaiUsage = ({
 /// 这三个字段名是从官方前端扒的,官方没有文档承诺过 —— 所以**只认 percent**:
 /// 它读不到就整块作废,让界面干干净净回落到「只显示 Anlas」。反过来若拿个
 /// 默认 0 顶上,用户看到的就是一块「额度已耗尽」的假警报,比不显示糟得多。
-///
-/// bot 线走的是同一个解析器:服务端 `/api/anlas` 把主池各号并成一块后,
-/// 沿用了 NAI 这套字段名,只多带一个 `accounts`(号数)。直连响应没这个字段,
-/// 缺省算 1 —— 一套字段名一处实现,两条线不会各自漂。
 NaiUsage? parseNaiUsage(Object? raw) {
   if (raw is! Map) return null;
   final pct = (raw['percent'] as num?)?.toDouble();
@@ -268,7 +258,6 @@ NaiUsage? parseNaiUsage(Object? raw) {
     percent: pct,
     isNegative: raw['isNegative'] == true,
     secondsToNextPct: (raw['timeUntilNextPercent'] as num?)?.toInt() ?? 0,
-    accounts: max(1, (raw['accounts'] as num?)?.toInt() ?? 1),
     purchasedPercent: max(
       0.0,
       (raw['purchasedPercent'] as num?)?.toDouble() ?? 0,
@@ -284,8 +273,7 @@ NaiUsage? parseNaiUsage(Object? raw) {
 ///
 /// [tier] 为生效档位:订阅有效(active/宽限)时取原 tier(1 Tablet /
 /// 2 Scroll / 3 Opus),失效按 0(未订阅)。
-/// [usage] 见 [NaiUsage];非 Opus / 订阅失效时为 null。bot 授权线由服务端把
-/// 主池各 Opus 号合并成一块水位下发,那时 `accounts` > 1。
+/// [usage] 仅在有效的 Opus 订阅下提供。
 typedef NaiSubscription = ({
   int anlas,
   int fixedAnlas,
@@ -312,43 +300,34 @@ extension NaiUsageX on NaiUsage {
   /// 每 1% 额度约合多少张免费尺寸 V5 图。
   static const imagesPerPct = 17.3;
 
-  /// 池子满值:每个号 100%,所以 N 个号是 100N。直连线恒 100。
-  ///
-  /// 百分比一律按**相加**显示(5 个号平均 74.8% → 374%,而不是平均后的 74.8%):
-  /// 平均水位那个数看着像单号的电量,跟旁边「约 6470 张」这个池子总量对不上,
-  /// 两个数摆在一起反而要人心算号数才对得上账。相加之后两者同尺度。
-  ///
-  /// 代价是满值不再是 100 —— 所以凡是拿百分比跟 100 比的地方都要换成它。
-  double get fullPct => 100.0 * accounts;
+  /// 单个账号的常规额度上限。
+  double get fullPct => 100.0;
 
-  /// 电池读数(**池子合计**):耗尽按 0,其余夹到 0~[fullPct](接口给过 100.4
-  /// 这种越界值)。会超过 100,那是有意的,见 [fullPct]。
+  /// 耗尽按 0 显示，超出上限的读数按满额显示。
   double get batteryPct =>
-      isNegative ? 0 : (percent * accounts).clamp(0.0, fullPct).toDouble();
+      isNegative ? 0 : percent.clamp(0.0, fullPct).toDouble();
 
-  /// 加购的 Extra Usage 读数(池子合计),不封顶 100。
-  double get extraPct => purchasedPercent * accounts;
+  /// 加购的 Extra Usage 读数,不封顶 100。
+  double get extraPct => purchasedPercent;
 
   /// 常规 + 加购,一共还剩多少。
   double get totalPct => batteryPct + extraPct;
 
-  /// 约合还能出多少张免费尺寸 V5 图(常规 + 加购)。读数已是池子合计,不再乘号数。
+  /// 约合还能出多少张免费尺寸 V5 图(常规 + 加购)。
   int get imagesRemaining => (imagesPerPct * totalPct).round();
 
-  /// 回充速率(百分点/天,**池子合计**:每个号都在各自回充,所以乘号数),
-  /// 保留一位小数;拿不到回充节奏时为 0。
+  /// 每日回充的百分点数，保留一位小数。
   /// 电池条上那截「24 小时后」的预测、以及 [daysToFull] 都按它算。
-  double get refillPctPerDay => secondsToNextPct <= 0
-      ? 0
-      : (86400 / secondsToNextPct * accounts * 10).round() / 10;
+  double get refillPctPerDay =>
+      secondsToNextPct <= 0 ? 0 : (86400 / secondsToNextPct * 10).round() / 10;
 
-  /// 回充速率(百分点/小时,同样是池子合计)。**不预先取整** —— 单号实际速率在
+  /// 回充速率(百分点/小时)。**不预先取整** —— 单号实际速率在
   /// 0.6%/时 这个量级,照日速率那样先四舍五入到一位小数会把它压成 0.0,
   /// 连带张数也变 0。取整交给显示层按大小挑位数。
   double get refillPctPerHour =>
-      secondsToNextPct <= 0 ? 0 : 3600 / secondsToNextPct * accounts;
+      secondsToNextPct <= 0 ? 0 : 3600 / secondsToNextPct;
 
-  /// 回充速率折成张数/小时。速率已含号数,这里不再乘。
+  /// 回充速率折成张数/小时。
   int get imagesPerHour => (imagesPerPct * refillPctPerHour).round();
 
   /// 从**当前**充到满还要几天;不回充时为 null(界面显示「—」,不写 ∞)。

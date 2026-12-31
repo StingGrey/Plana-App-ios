@@ -19,12 +19,9 @@ import '../loop_controller.dart';
 import '../models.dart'
     show
         GenParams,
-        GenProvider,
         isNai5MediumModel,
-        kBatchMax,
         kNai5MediumSteps,
         modelName,
-        providerOfModel,
         stepsRangeOf;
 import '../nai_request.dart' show effectiveInpaintStrength;
 import '../vibe_encoder.dart';
@@ -40,7 +37,7 @@ import '../../../l10n/l10n.dart';
 ///
 /// 几个读数共用创作页同一个位置,所以状态收成一个 —— 原先两个各存各的
 /// open、还得互相 close 一把,再加一个就是三处两两配对。
-enum FloatingPill { none, steps, batch }
+enum FloatingPill { none, steps }
 
 /// 浮动控件的开合 + 拖动草稿。
 ///
@@ -83,10 +80,6 @@ class FloatingPillNotifier extends Notifier<FloatingPillState> {
 }
 
 /// 会**真正发出去**的那份参数(剥掉隐藏模块之后)。
-///
-/// 读数和浮动选择器都得按它显示:重绘放大模块被藏起来时 `hires.enabled`
-/// 会被剥成 false,而载荷正是按剥离后那份拼的 —— 拿没剥的那份判,界面会说
-/// 「锁定 1」而实际发 4。三处各自 strip 一遍迟早只改对一处,所以收在这里。
 ///
 /// 大多数改动下 `stripHiddenModules` 会原样返回同一个 [GenParams] 实例,
 /// 所以订阅方不会跟着整页重建。
@@ -156,7 +149,6 @@ class _BottomActionBarState extends ConsumerState<BottomActionBar> {
             : estimateCost(sent, isOpus: isOpus, v5Charged: v5Charged)) +
         (fee ?? _lastVibeFee);
     // 按**会发出去**的那份参数判(见 sentParamsProvider)
-    final batchable = sent.params.batchable;
 
     // 浮卡样式:白底,和底栏连成一块
     return Docked(
@@ -167,11 +159,6 @@ class _BottomActionBarState extends ConsumerState<BottomActionBar> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // 两种排法,按有没有「张数」分:
-              //  · anima / krea 四颗 —— 均分。左边挤成一堆的话 Spacer 被压没,
-              //    张数会和「高级」贴在一起;
-              //  · NAI 三颗 —— 还是「左边一串 + 高级钉右边」。三颗均分会把步数
-              //    甩到正中间,中间那片空白比贴在一起更晃眼。
               LayoutBuilder(
                 builder: (context, cons) {
                   final l = context.l10n;
@@ -188,14 +175,7 @@ class _BottomActionBarState extends ConsumerState<BottomActionBar> {
                         caption: l.steps,
                         value: '00',
                       ) +
-                      (batchable
-                          ? _ReadoutChip.widthOf(
-                                  context,
-                                  caption: l.imageCount,
-                                  value: '0',
-                                ) +
-                                12
-                          : 8) +
+                      8 +
                       _ReadoutChip.widthOf(
                         context,
                         icon: Icons.tune,
@@ -210,21 +190,15 @@ class _BottomActionBarState extends ConsumerState<BottomActionBar> {
                     onTap: () => showAdvancedSheet(context),
                   );
                   return Row(
-                    mainAxisAlignment: batchable
-                        ? MainAxisAlignment.spaceBetween
-                        : MainAxisAlignment.start,
                     children: [
                       _ReadoutChip(
                         caption: l.size,
                         value: size,
                         onTap: () => showResolutionSheet(context),
                       ),
-                      if (!batchable) const SizedBox(width: 8),
+                      const SizedBox(width: 8),
                       const _StepsChip(),
-                      // 张数只有 anima / krea 有(NAI 那条路一单一张)。**不给它常驻
-                      // 一个位置**:NAI 下摆个恒为 1、点了还得解释「这个模型不支持」
-                      // 的读数,只是白占那条本来就挤的行。
-                      if (batchable) const _BatchChip() else const Spacer(),
+                      const Spacer(),
                       if (compact)
                         Tooltip(message: l.advanced, child: advanced)
                       else
@@ -845,52 +819,8 @@ class _StepsChip extends ConsumerWidget {
   }
 }
 
-/// 一次出几张(anima / krea 的 `batch_size`)。
-///
-/// 摆在吸底栏而不是高级设置里:这是**每次都会变**的决策(想多看几个构图就
-/// 调大,定稿了就调回 1),和「生成」这个动作绑在一起才顺手 —— 旁边那颗循环
-/// 生成也是同一类东西。高级设置那一屏放的是调好就不常动的采样参数。
-class _BatchChip extends ConsumerWidget {
-  const _BatchChip();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // 按**会发出去**的那份参数显示,见 sentParamsProvider
-    final p = ref.watch(sentParamsProvider);
-    final open = ref.watch(
-      floatingPillProvider.select((x) => x.isOpen(FloatingPill.batch)),
-    );
-    // 开着重绘放大时服务端强制单张(二段要跑 N × scale² 的量)。这里显示
-    // **实际会出的张数**并且点不开选择器 —— web 早期是服务端静默覆盖,
-    // 选 4 出 1 张且没有任何提示,那种不一致最难查。
-    final locked = p.effectiveBatch != p.batchCount;
-    return _ReadoutChip(
-      caption: context.l10n.imageCount,
-      value: '${p.effectiveBatch}',
-      // 锁着时把读数压灰(和「高级」那颗同一种「这不是可调的数」的说法),
-      // 不加锁形图标:那会让这一格忽宽忽窄,整行跟着抖。为什么是 1,点一下才说。
-      valueMuted: locked,
-      active: open,
-      onTap: () {
-        if (locked) {
-          hintSnack(
-            context,
-            context.l10n.batchLockedHires,
-            icon: Icons.info_outline,
-          );
-          return;
-        }
-        ref.read(floatingPillProvider.notifier).toggle(FloatingPill.batch);
-      },
-    );
-  }
-}
-
 /// 吸底栏上方那一处浮动控件。挂在创作页 Stack 顶层,浮在列表上方、吸底栏
 /// 之上——不占布局,开合不会推动任何东西。视觉与重绘面板的浮动滑杆同款。
-///
-/// 三个读数共用这一处,由 [floatingPillProvider] 决定画哪个;
-/// AnimatedSwitcher 顺带让「从步数切到 CFG」是一次交叉淡入,不是闪一下。
 class FloatingPillOverlay extends ConsumerWidget {
   const FloatingPillOverlay({super.key});
 
@@ -898,21 +828,7 @@ class FloatingPillOverlay extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final p = ref.watch(sentParamsProvider);
     var which = ref.watch(floatingPillProvider.select((x) => x.which));
-    // 换模型 / 开重绘放大之后,对应那颗读数会消失或锁上,浮层得跟着收 ——
-    // 不收的话下次切回来它会自己冒出来,像见了鬼。
-    // (只在这儿判「还该不该画」,真正把状态清掉交给下面那次 listen。)
-    final okFor = switch (which) {
-      FloatingPill.batch => p.batchable && p.effectiveBatch == p.batchCount,
-      FloatingPill.steps => !isNai5MediumModel(p.model),
-      _ => true,
-    };
-    if (!okFor) which = FloatingPill.none;
-    ref.listen<bool>(
-      sentParamsProvider.select(
-        (x) => x.batchable && x.effectiveBatch == x.batchCount,
-      ),
-      (_, _) => ref.read(floatingPillProvider.notifier).close(),
-    );
+    if (isNai5MediumModel(p.model)) which = FloatingPill.none;
     ref.listen<bool>(
       sentParamsProvider.select((x) => isNai5MediumModel(x.model)),
       (_, _) => ref.read(floatingPillProvider.notifier).close(),
@@ -924,7 +840,6 @@ class FloatingPillOverlay extends ConsumerWidget {
       transitionBuilder: FadeRise.transition(),
       child: switch (which) {
         FloatingPill.steps => const _StepsSliderPill(),
-        FloatingPill.batch => const _BatchPickerPill(),
         FloatingPill.none => const SizedBox.shrink(),
       },
     );
@@ -962,106 +877,11 @@ class _PillShell extends StatelessWidget {
   }
 }
 
-class _BatchPickerPill extends ConsumerWidget {
-  const _BatchPickerPill();
-
-  static const _h = 36.0;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = context.scheme;
-    final cur = ref.watch(sentParamsProvider).batchCount.clamp(1, kBatchMax);
-    return _PillShell(
-      label: context.l10n.imageCount,
-      child: Padding(
-        padding: const EdgeInsets.only(left: 12),
-        child: Container(
-          height: _h,
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerHighest,
-            // 方角(与高级设置里那排选择块同款),不是药丸:外面那圈浮层已经是
-            // 圆的了,里面再套一圈圆的会糊成一团
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: LayoutBuilder(
-            builder: (context, c) {
-              final segW = c.maxWidth / kBatchMax;
-              return Stack(
-                // 默认 topStart 会让那排数字只拿到自身高度、被顶在框顶上
-                alignment: Alignment.center,
-                children: [
-                  AnimatedAlign(
-                    duration: Motion.medium,
-                    curve: Motion.emphasized,
-                    // -1..1 的对齐值:第 i 段的中心
-                    alignment: Alignment(
-                      kBatchMax == 1 ? 0 : (cur - 1) / (kBatchMax - 1) * 2 - 1,
-                      0,
-                    ),
-                    child: Container(
-                      width: segW,
-                      height: _h - 6,
-                      decoration: BoxDecoration(
-                        color: scheme.primary,
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      for (var n = 1; n <= kBatchMax; n++)
-                        Expanded(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () {
-                              Haptics.selection();
-                              ref
-                                  .read(generateProvider.notifier)
-                                  .setBatchCount(n);
-                              // 选完就收:1–4 是一下点中的事,
-                              // 不像滑杆要留着来回拖
-                              ref.read(floatingPillProvider.notifier).close();
-                            },
-                            // 撑满滑块那么高:整段都可点,不写高度的话只有
-                            // 数字那一小块按得动
-                            child: SizedBox(
-                              height: _h - 6,
-                              child: Center(
-                                child: Text(
-                                  '$n',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: n == cur
-                                        ? FontWeight.w700
-                                        : FontWeight.w600,
-                                    color: n == cur
-                                        ? scheme.onPrimary
-                                        : scheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _StepsSliderPill extends ConsumerWidget {
   const _StepsSliderPill();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // NAI / Anima / Krea 各有一套独立步数,范围也不同(与高级面板同源)
     final range = ref.watch(
       generateProvider.select((s) => stepsRangeOf(s.params.model)),
     );
@@ -1074,13 +894,8 @@ class _StepsSliderPill extends ConsumerWidget {
         (ref.watch(floatingPillProvider.select((x) => x.draft))?.round() ??
                 committed)
             .clamp(min, max);
-    final nai = ref.watch(
-      generateProvider.select(
-        (s) => providerOfModel(s.params.model) == GenProvider.nai,
-      ),
-    );
     // NAI 离 28 不到一格就吸到 28
-    double snap(double v) => nai && (v - 28).abs() < 1 ? 28 : v.roundToDouble();
+    double snap(double v) => (v - 28).abs() < 1 ? 28 : v.roundToDouble();
     return _PillShell(
       label: context.l10n.steps,
       child: Row(
@@ -1098,7 +913,7 @@ class _StepsSliderPill extends ConsumerWidget {
                   // 拖起来黏手。步长(整数)就地取整。
                   onChanged: (v) {
                     final next = snap(v);
-                    if (nai && next == 28 && steps != 28) Haptics.selection();
+                    if (next == 28 && steps != 28) Haptics.selection();
                     ref.read(floatingPillProvider.notifier).drag(next);
                   },
                   // 松手才写回全局:先提交再清草稿,同一帧生效,不会闪回旧值

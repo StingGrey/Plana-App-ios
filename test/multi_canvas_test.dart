@@ -9,7 +9,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:plana_app/core/auth/auth_mode.dart';
 import 'package:plana_app/core/net/anlas_provider.dart';
 import 'package:plana_app/core/net/nai_client.dart';
 import 'package:plana_app/core/store/app_stores.dart';
@@ -26,7 +25,6 @@ import 'package:plana_app/features/generate/gen_modules.dart';
 import 'package:plana_app/features/generate/generate_state.dart';
 import 'package:plana_app/features/fixed_tags/fixed_tags.dart';
 import 'package:plana_app/features/generate/generation_controller.dart';
-import 'package:plana_app/features/generate/gpu_rental.dart';
 import 'package:plana_app/features/generate/loop_controller.dart';
 import 'package:plana_app/features/generate/models.dart';
 import 'package:plana_app/features/generate/prompt_presets.dart';
@@ -40,11 +38,6 @@ import 'package:plana_app/features/inspiration/tag_models.dart'
     show StyleRecipe, TagCategory, TagEntry;
 import 'package:plana_app/features/generate/widgets/canvas_history_sheet.dart';
 import 'package:plana_app/features/generate/widgets/top_bar.dart';
-
-class _TokenMode extends AuthModeNotifier {
-  @override
-  Future<AuthMode?> build() async => AuthMode.token;
-}
 
 class _Balance extends AnlasNotifier {
   static int anlas = 1234;
@@ -60,24 +53,12 @@ class _Balance extends AnlasNotifier {
       percent: 70.0,
       isNegative: false,
       secondsToNextPct: 0,
-      accounts: 1,
       purchasedPercent: 0.0,
     ),
   );
 
   @override
   Future<void> refresh() async {}
-}
-
-class _Rental extends GpuRentalNotifier {
-  @override
-  RentalState build() => const RentalState();
-
-  void showRunning() => state = const RentalState(
-    status: RentalStatus.ready,
-    elapsedS: 90,
-    price: .12,
-  );
 }
 
 class _EmptyLibrary extends TagLibrary {
@@ -148,9 +129,7 @@ void main() {
         appStoresProvider.overrideWithValue(stores),
         promptPresetsProvider.overrideWith(_Presets.new),
         generationProvider.overrideWith(() => generation),
-        authModeProvider.overrideWith(_TokenMode.new),
         anlasProvider.overrideWith(_Balance.new),
-        gpuRentalProvider.overrideWith(_Rental.new),
       ],
     );
     gen = c.read(generateProvider.notifier);
@@ -233,26 +212,17 @@ void main() {
     expect(c.read(generateProvider).img2img!.image, [7, 8, 9]);
   });
 
-  test('新建空白画布沿用重绘放大、强度归一和风格参考强度,清空 LoRA;切画布各还各的', () {
-    gen.setModel('Anima Turbo');
-    gen.applyLoraSelection([const ActiveLora(name: 'x', displayName: 'X')]);
-    gen.updateHires(enabled: true, scale: 1.8);
+  test('新建画布继承强度归一设置，切换后各自保留', () {
     gen.applyParams(
       c.read(generateProvider).params.copyWith(normalizeVibe: false),
     );
-    gen.setKreaStyleRefWeight(0.4);
     final a = c.read(canvasWorkspaceProvider).activeId;
     canvases.create();
     final s = c.read(generateProvider);
-    expect(s.loras, isEmpty);
-    expect(s.params.hires.enabled, isTrue);
-    expect(s.params.hires.scale, 1.8);
     expect(s.params.normalizeVibe, isFalse);
-    expect(s.kreaStyleRefWeight, 0.4);
-    gen.updateHires(enabled: false);
+    gen.applyParams(s.params.copyWith(normalizeVibe: true));
     canvases.select(a);
-    expect(c.read(generateProvider).params.hires.enabled, isTrue);
-    expect(c.read(generateProvider).loras.single.name, 'x');
+    expect(c.read(generateProvider).params.normalizeVibe, isFalse);
   });
 
   test('复制的名字只挂一个「· 副本」，并守住长度上限', () {
@@ -384,48 +354,21 @@ void main() {
 
   test('模型跟画布走：切画布连模型和采样参数一起换', () {
     GenParams params() => c.read(generateProvider).params;
-    gen.setModel('Anima Turbo');
-    gen.applyParams(params().copyWith(animaSteps: 10));
+    gen.setModel('NAI 4.0 Full');
+    gen.applyParams(params().copyWith(steps: 10));
     final a = c.read(canvasWorkspaceProvider).activeId;
     final b = canvases.create();
-    expect(params().model, 'Anima Turbo', reason: '新画布沿用当前模型');
-    gen.setModel('Anima Aesthetic');
-    expect(params().animaSteps, animaTierDefaults('aesthetic').steps);
-    gen.applyParams(params().copyWith(animaSteps: 30));
+    expect(params().model, 'NAI 4.0 Full', reason: '新画布沿用当前模型');
+    gen.setModel('NAI 4.5 Full');
+    gen.applyParams(params().copyWith(steps: 30));
     canvases.select(a);
-    expect(params().model, 'Anima Turbo');
-    expect(params().animaSteps, 10);
+    expect(params().model, 'NAI 4.0 Full');
+    expect(params().steps, 10);
     canvases.select(b);
-    expect(params().model, 'Anima Aesthetic');
-    expect(params().animaSteps, 30);
+    expect(params().model, 'NAI 4.5 Full');
+    expect(params().steps, 30);
   });
 
-  test('LoRA 跟画布走,同一张画布进出 Krea 按底模各记一份', () {
-    const x = ActiveLora(name: 'x', displayName: 'X');
-    const y = ActiveLora(name: 'y', displayName: 'Y');
-    const z = ActiveLora(name: 'z', displayName: 'Z');
-    gen.setModel('Anima Turbo');
-    gen.applyLoraSelection([x]);
-    final a = c.read(canvasWorkspaceProvider).activeId;
-    final b = canvases.create();
-    expect(c.read(generateProvider).loras, isEmpty, reason: '空白画布不挂');
-    gen.applyLoraSelection([z]);
-    gen.setModel('Krea 2 Turbo');
-    expect(c.read(generateProvider).loras, isEmpty, reason: 'Krea 不挂 Anima 的');
-    gen.applyLoraSelection([y]);
-    canvases.select(a);
-    expect(c.read(generateProvider).loras.map((l) => l.name), ['x']);
-    canvases.select(b);
-    expect(c.read(generateProvider).loras.map((l) => l.name), ['y']);
-    // 手动切模型进出 Krea 也一样,不清空
-    gen.setModel('Anima Base');
-    expect(c.read(generateProvider).loras.map((l) => l.name), ['z']);
-    gen.setModel('Krea 2 Raw');
-    expect(c.read(generateProvider).loras.map((l) => l.name), ['y']);
-  });
-
-  // 存入重绘不动主分辨率;发送时宽高是重绘那块的,不然底图、遮罩和声明的尺寸
-  // 对不上。重绘跟画布走,新画布没有。
   test('挂着重绘时按重绘那块的尺寸发,主分辨率不动', () {
     final png = Uint8List.fromList(
       img.encodePng(img.Image(width: 64, height: 128)),
@@ -474,77 +417,6 @@ void main() {
     expect(job.strength, 0.5);
     expect(job.sourceId, 'g1');
     expect(job.grid, grid);
-  });
-
-  test('下载途中切走了底模：占位条在收起来的那份里转正', () {
-    gen.setModel('Anima Turbo');
-    gen.applyLoraSelection([
-      const ActiveLora(
-        name: 'pending-1',
-        displayName: 'P',
-        pending: LoraPending(versionId: 1),
-      ),
-    ]);
-    gen.setModel('Krea 2 Turbo');
-    final promoted = gen.promotePendingLora(
-      'pending-1',
-      const ActiveLora(name: 'real', displayName: 'Real'),
-    );
-    expect(promoted, isTrue);
-    expect(c.read(generateProvider).loras, isEmpty);
-    gen.setModel('Anima Turbo');
-    expect(c.read(generateProvider).loras.single.name, 'real');
-  });
-
-  test('下载途中切走了画布：每张画布里的占位条都转正,当前画布不动', () {
-    const pending = ActiveLora(
-      name: 'pending-2',
-      displayName: 'P',
-      weight: .6,
-      pending: LoraPending(versionId: 2),
-    );
-    gen.setModel('Anima Turbo');
-    gen.applyLoraSelection([pending]);
-    final a = c.read(canvasWorkspaceProvider).activeId;
-    final b = canvases.create(duplicate: true);
-    gen.setModel('Krea 2 Turbo'); // 复制出来的这张把占位条收进了 loraMem
-    canvases.create();
-    gen.setModel('Anima Turbo');
-    gen.applyLoraSelection([const ActiveLora(name: 'x', displayName: 'X')]);
-    final promoted = gen.promotePendingLora(
-      'pending-2',
-      const ActiveLora(name: 'real', displayName: 'Real'),
-    );
-    expect(promoted, isTrue);
-    expect(c.read(generateProvider).loras.single.name, 'x');
-    CanvasPrompts at(String id) =>
-        c.read(canvasWorkspaceProvider).find(id)!.prompts;
-    expect(at(a).loras.single.name, 'real');
-    expect(at(a).loras.single.weight, .6);
-    expect(at(b).loraMem['anima']!.single.name, 'real');
-    expect(
-      gen.promotePendingLora(
-        'pending-2',
-        const ActiveLora(name: 'real', displayName: 'Real'),
-      ),
-      isFalse,
-    );
-  });
-
-  test('收起来的 LoRA 随存档保存', () async {
-    gen.setModel('Anima Turbo');
-    gen.applyLoraSelection([const ActiveLora(name: 'x', displayName: 'X')]);
-    gen.setModel('Krea 2 Turbo');
-    final enc = await encodeGenerateState(
-      c.read(generateProvider),
-      stores.blobs,
-    );
-    final back = await decodeGenerateState(
-      jsonDecode(jsonEncode(enc.json)) as Map<String, dynamic>,
-      stores.blobs,
-    );
-    expect(back.loras, isEmpty);
-    expect(back.loraMem['anima']!.single.name, 'x');
   });
 
   test('撤销导入也把采样参数还给原画布，不动别的画布', () {
@@ -953,7 +825,7 @@ void main() {
     expect(s.sampling!.seed, '42');
   });
 
-  test('参考图收进画布之前的存档：每张画布都补成当时全局那份,LoRA 按各自底模', () async {
+  test('参考图收进画布之前的存档：每张画布都补成当时全局那份', () async {
     final root = Directory.systemTemp.createTempSync('plana_canvas_refs');
     final blobs = (await AppStores.open(rootOverride: root)).blobs;
     final full = await encodeGenerateState(
@@ -965,15 +837,9 @@ void main() {
           CharRefItem(id: 'id121', name: 'r', image: Uint8List.fromList([3])),
         ],
         img2img: Img2ImgConfig(image: Uint8List.fromList([4])),
-        loras: const [ActiveLora(name: 'x', displayName: 'X')],
-        loraMem: const {
-          'krea': [ActiveLora(name: 'k', displayName: 'K')],
-        },
-        kreaStyleRefWeight: .3,
         params: const GenParams().copyWith(
-          model: 'Anima Turbo',
+          model: 'NAI 4.0 Full',
           normalizeVibe: false,
-          hires: const HiresConfig(enabled: true, scale: 1.7),
         ),
       ),
       blobs,
@@ -995,7 +861,7 @@ void main() {
             'prompts': {
               'prompt': 'a',
               'useCoords': false,
-              'sampling': {'model': 'Anima Turbo'},
+              'sampling': {'model': 'NAI 4.0 Full'},
             },
           },
           {
@@ -1004,7 +870,7 @@ void main() {
             'prompts': {
               'prompt': 'b',
               'useCoords': false,
-              'sampling': {'model': 'Krea 2 Turbo'},
+              'sampling': {'model': 'NAI 4.5 Curated'},
             },
           },
         ],
@@ -1018,14 +884,9 @@ void main() {
       expect(p.vibes.single.image, [1, 2]);
       expect(p.charRefs.single.name, 'r');
       expect(p.img2img!.image, [4]);
-      expect(p.kreaStyleRefWeight, .3);
       expect(p.normalizeVibe, isFalse);
-      expect(p.sampling!.hires.scale, 1.7);
     }
     expect(identical(a.vibes.single.image, b.vibes.single.image), isTrue);
-    expect(a.loras.single.name, 'x');
-    expect(b.loras.single.name, 'k');
-    expect(b.loraMem['anima']!.single.name, 'x');
     expect(loaded.workspace.idSeq, 122);
   });
 
@@ -2000,30 +1861,10 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  testWidgets('320px 长画布名称、大字体和算力状态不溢出；NAI 下仍显示计费实例', (tester) async {
+  testWidgets('320px 长画布名称与大字体不溢出', (tester) async {
     // 默认画布名字固定,长名字放在一张普通画布上试
     canvases.rename(canvases.create(), '雨夜街景与霓虹灯下的城市角色探索');
-    gen.setModel('Anima Aesthetic');
     await pumpHeader(tester, textScale: 1.4);
-    expect(find.text('Anima Aesthetic'), findsOneWidget);
-    // 没开机时顶栏只报一句：共享「免费共享」，独享「未启动」
-    expect(find.text('免费共享'), findsOneWidget);
-    unawaited(
-      c
-          .read(rentalPrefsProvider.notifier)
-          .patch((p) => p.copyWith(channel: ModalChannel.rented)),
-    );
-    await tester.pump();
-    expect(find.text('未启动'), findsOneWidget);
-    expect(find.text('免费共享'), findsNothing);
-    expect(tester.takeException(), isNull);
-    (c.read(gpuRentalProvider.notifier) as _Rental).showRunning();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('¥0.12'), findsOneWidget);
-    gen.setModel('NAI 4.5 Full');
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.byTooltip('算力与费用'), findsOneWidget);
-    expect(find.text('¥0.12'), findsOneWidget);
     expect(tester.takeException(), isNull);
     // 关闭组件的每秒计时订阅，避免测试结束留下 Timer。
     await tester.pumpWidget(const SizedBox());

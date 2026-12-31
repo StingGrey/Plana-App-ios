@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:plana_app/core/net/backend_client.dart' show CallRecord;
 import 'package:plana_app/features/stats/gallery_stats_page.dart'
     show promptTags;
 import 'package:plana_app/features/stats/key_ledger.dart';
@@ -204,81 +203,6 @@ void main() {
     });
   });
 
-  group('逐笔拉全', () {
-    CallRecord at(DateTime t, {int anlas = 0, String model = ''}) => CallRecord(
-      time: t,
-      anlas: anlas,
-      model: model,
-      width: 832,
-      height: 1216,
-    );
-
-    test('拿满就对半拆,拆到每片都没满;一天还满就标不全', () async {
-      // 1 月 1–8 日每天 3 条;上限 10:8 天 24 条 → 拆 4+4 天(12 条仍满)
-      // → 2+2+2+2 天(6 条)
-      final all = [
-        for (var d = 1; d <= 8; d++)
-          for (var i = 0; i < 3; i++) at(DateTime(2026, 1, d, 9 + i)),
-      ];
-      final asked = <(DateTime, DateTime)>[];
-      Future<List<CallRecord>> fetch(DateTime a, DateTime b) async {
-        asked.add((a, b));
-        final got = [
-          for (final c in all)
-            if (!c.time!.isBefore(a) && c.time!.isBefore(b)) c,
-        ];
-        return got.take(10).toList();
-      }
-
-      final r = await fetchAllCalls(fetch, (
-        start: DateTime(2026, 1, 1),
-        end: DateTime(2026, 1, 9),
-      ), cap: 10);
-      expect(r.calls.length, 24);
-      expect(r.truncated, isFalse);
-      expect(asked.length, 7);
-
-      final one = await fetchAllCalls(fetch, (
-        start: DateTime(2026, 1, 1),
-        end: DateTime(2026, 1, 2),
-      ), cap: 3);
-      expect(one.truncated, isTrue);
-    });
-
-    test('超过两个月先按自然月切', () async {
-      final asked = <(DateTime, DateTime)>[];
-      await fetchAllCalls((a, b) async {
-        asked.add((a, b));
-        return const [];
-      }, (start: DateTime(2025, 1, 1), end: DateTime(2025, 4, 10)));
-      asked.sort((x, y) => x.$1.compareTo(y.$1));
-      expect(asked, [
-        (DateTime(2025, 1, 1), DateTime(2025, 2, 1)),
-        (DateTime(2025, 2, 1), DateTime(2025, 3, 1)),
-        (DateTime(2025, 3, 1), DateTime(2025, 4, 1)),
-        (DateTime(2025, 4, 1), DateTime(2025, 4, 10)),
-      ]);
-    });
-
-    test('逐笔汇总:合计、免费、V5、逐日、逐小时', () {
-      final u = WindowUsage.fromCalls([
-        at(
-          DateTime(2026, 1, 14, 9),
-          anlas: 20,
-          model: 'nai-diffusion-4-5-full',
-        ),
-        at(DateTime(2026, 1, 14, 9), model: 'nai-diffusion-5-full'),
-        at(DateTime(2026, 1, 15, 22), anlas: 30, model: 'nai-diffusion-5-full'),
-      ]);
-      expect((u.images, u.pts, u.free, u.v5, u.v5Pts), (3, 50, 1, 2, 30));
-      expect(u.byDay, {'2026-01-14': (2, 20), '2026-01-15': (1, 30)});
-      expect(u.byHour[9], (2, 20));
-      expect(u.byHour[22], (1, 30));
-      expect(u.sample.breakdown.total, 3);
-      expect(u.sample.truncated, isFalse);
-    });
-  });
-
   group('逐笔聚合', () {
     test('张数 / 免费 / 点数 / 模型排名 / 画幅 / 时段 / 步数', () {
       final b = UsageBreakdown.of([
@@ -344,20 +268,6 @@ void main() {
       expect(b.avgSteps, isNull);
       expect(b.avgPtsPerPaid, isNull);
       expect(b.peakHour, isNull);
-    });
-
-    test('Bot 逐笔的模型 id 转成展示名', () {
-      final r = UsageRecord.fromCall(
-        CallRecord(
-          time: DateTime(2026, 1, 15, 9),
-          model: 'nai-diffusion-4-5-full',
-          anlas: 20,
-          charRefs: 2,
-        ),
-      );
-      expect(r.model, 'NAI 4.5 Full');
-      expect(r.pts, 20);
-      expect(r.charRefs, 2);
     });
 
     test('画幅阈值 5%', () {

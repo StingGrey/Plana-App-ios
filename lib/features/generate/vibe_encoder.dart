@@ -3,10 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/auth/auth_mode.dart';
-import '../../core/auth/bot_session_store.dart';
 import '../../core/auth/token_store.dart';
-import '../../core/net/backend_client.dart';
 import '../../core/net/nai_client.dart';
 import '../../core/net/nai_gate.dart';
 import '../../core/store/app_stores.dart';
@@ -16,8 +13,7 @@ import 'nai_request.dart' show naiModelId;
 import 'vibe_cache.dart';
 import '../../l10n/l10n.dart';
 
-/// 统一 Vibe 编码服务:内容寻址缓存优先,miss 时按当前授权模式
-/// (直连 NAI / bot 后端)现场编码(扣 2 Anlas)并回填缓存。
+/// Vibe 编码优先使用缓存，未命中时发给当前接口编码，费用为 2 Anlas。
 /// 生成链路与库页「预编码」共用同一入口,避免多处实现漂移。
 final vibeEncoderProvider = Provider<VibeEncoder>(VibeEncoder.new);
 
@@ -54,11 +50,6 @@ final vibeEncodeFeeProvider = FutureProvider.autoDispose.family<int, String>((
 });
 
 /// 构造 [vibeEncodeFeeProvider] 的查询键;无需计费时返回空串(provider 直接给 0)。
-///
-/// **bot 模式同样计费**:顶栏显示的是后端共享账户余额,编码一样会让它掉;
-/// `estimateCost` 在 bot 下也照常报生成费用(只是按 Opus 算),编码费没有理由
-/// 单独隐身。(初版按「不扣用户自己的点」把 bot 排除了 —— 判断错了,实测发现
-/// bot 模式下按钮恒显示「免费」。)
 ///
 /// 两种确实不收费的情形,与 `_prepareVibes` 的实际行为严格对齐:
 /// - **无原图的纯编码 Vibe**:用文件自带的 `encodedByModel`,不发编码请求
@@ -109,7 +100,6 @@ class VibeEncoder {
     required String imageHash,
     required String model,
     required double infoExtracted,
-    bool? useBot,
     String? token,
     String? endpoint,
     bool useGate = false,
@@ -123,7 +113,6 @@ class VibeEncoder {
       imageHash: imageHash,
       model: model,
       infoExtracted: infoExtracted,
-      useBot: useBot,
       token: token,
       endpoint: endpoint,
       useGate: useGate,
@@ -143,7 +132,6 @@ class VibeEncoder {
     required String imageHash,
     required String model,
     required double infoExtracted,
-    bool? useBot,
     String? token,
     String? endpoint,
     bool useGate = false,
@@ -155,65 +143,51 @@ class VibeEncoder {
     final payloadImage = await shrinkForVibeEncode(image);
     final imageBase64 = base64Encode(payloadImage);
 
-    final isBot = useBot ?? (_ref.read(authModeProvider).value == AuthMode.bot);
     final String enc;
-    if (isBot) {
-      final session = await _ref.read(botSessionProvider.future);
-      if (session == null) throw StateError('暂未开放');
+    if (token != null && token.isNotEmpty) {
       enc = await _ref
-          .read(backendClientProvider)
+          .read(naiClientProvider(endpoint ?? ''))
           .encodeVibe(
-            sessionId: session.sessionId,
+            token: token,
             imageBase64: imageBase64,
-            informationExtracted: infoExtracted,
+            infoExtracted: infoExtracted,
             model: model,
           );
-    } else {
-      if (token != null && token.isNotEmpty) {
-        enc = await _ref
-            .read(naiClientProvider(endpoint ?? ''))
-            .encodeVibe(
-              token: token,
-              imageBase64: imageBase64,
-              infoExtracted: infoExtracted,
-              model: model,
-            );
-      } else if (useGate) {
-        enc = await _ref.read(naiGateProvider).run(paid: true, (
-          gateToken,
-          base,
-        ) async {
-          if (gateToken == null || gateToken.isEmpty) {
-            throw StateError(l10nNow.noTokenCantEncode);
-          }
-          return _ref
-              .read(naiClientProvider(base))
-              .encodeVibe(
-                token: gateToken,
-                imageBase64: imageBase64,
-                infoExtracted: infoExtracted,
-                model: model,
-              );
-        });
-      } else {
-        final key = await _ref.read(primaryNaiKeyProvider.future);
-        if (key == null || key.token.isEmpty) {
+    } else if (useGate) {
+      enc = await _ref.read(naiGateProvider).run(paid: true, (
+        gateToken,
+        base,
+      ) async {
+        if (gateToken == null || gateToken.isEmpty) {
           throw StateError(l10nNow.noTokenCantEncode);
         }
-        enc = await _ref
-            .read(naiClientProvider(key.endpoint))
+        return _ref
+            .read(naiClientProvider(base))
             .encodeVibe(
-              token: key.token,
+              token: gateToken,
               imageBase64: imageBase64,
               infoExtracted: infoExtracted,
               model: model,
             );
+      });
+    } else {
+      final key = await _ref.read(primaryNaiKeyProvider.future);
+      if (key == null || key.token.isEmpty) {
+        throw StateError(l10nNow.noTokenCantEncode);
       }
-      // 本机记账:直连现场编码扣 2 Anlas(缓存命中免费,不落账)
-      try {
-        _ref.read(appStoresProvider).ledger.recordOp('vibe', 2);
-      } catch (_) {}
+      enc = await _ref
+          .read(naiClientProvider(key.endpoint))
+          .encodeVibe(
+            token: key.token,
+            imageBase64: imageBase64,
+            infoExtracted: infoExtracted,
+            model: model,
+          );
     }
+    // 本机记账:直连现场编码扣 2 Anlas(缓存命中免费,不落账)
+    try {
+      _ref.read(appStoresProvider).ledger.recordOp('vibe', 2);
+    } catch (_) {}
     await cache.put(imageHash, model, infoExtracted, enc);
     return enc;
   }

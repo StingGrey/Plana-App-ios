@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:plana_app/features/generate/bot_request.dart';
 import 'package:plana_app/features/generate/models.dart';
 import 'package:plana_app/features/generate/nai_request.dart';
 
@@ -13,23 +12,6 @@ GenerateState _state({required bool normalize}) =>
       prompt: '1girl',
       params: const GenParams().copyWith(normalizeVibe: normalize),
     );
-
-const _vibes = <BotVibe>[
-  (encodedVibe: 'a', strength: 0.8, infoExtracted: 1),
-  (encodedVibe: 'b', strength: 0.8, infoExtracted: 1),
-];
-
-List<double> _botStrengths(bool normalize) {
-  final p = buildBotParams(
-    _state(normalize: normalize),
-    seed: 1,
-    presetId: 'heavy',
-    vibes: _vibes,
-  );
-  return [
-    for (final v in p['vibeReferences'] as List) (v['strength'] as num) + .0,
-  ];
-}
 
 void main() {
   group('normalizeVibeStrengths', () {
@@ -70,11 +52,6 @@ void main() {
     final off = naiParams(false);
     expect(off['reference_strength_multiple'], [0.8, 0.8]);
     expect(off['normalize_reference_strength_multiple'], isFalse);
-  });
-
-  test('bot 线:强度在本地算好再发,不指望后端归一化', () {
-    expect(_botStrengths(true), [0.5, 0.5]);
-    expect(_botStrengths(false), [0.8, 0.8]);
   });
 
   test('默认开启,老存档缺键也按开处理', () {

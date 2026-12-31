@@ -1,4 +1,4 @@
-/// 出一张图:后端渠道(`POST /api/agent/image`,SSE)或自定义接口
+/// 调用自定义图像生成接口。
 /// (OpenAI 格式走 Images 接口,Gemini 和 Vertex 走 generateContent 出图)。
 library;
 
@@ -9,8 +9,6 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart' show MediaType;
 
-import '../../../core/app_info.dart' show kAppVersion;
-import '../../../core/net/backend_http.dart' show kAppVersionHeader;
 import '../../../l10n/l10n.dart';
 import '../custom_endpoint.dart';
 import '../domain/agent_event.dart' show AgentFailure;
@@ -55,19 +53,8 @@ Future<(List<T>, Object?)> drawBatch<T extends Object>(
   return ([for (final r in results) ?r], error);
 }
 
-ImageGenClient imageGenClientFor(
-  ImageModelChoice c, {
-  required String backendBase,
-  required String sessionId,
-}) {
+ImageGenClient imageGenClientFor(ImageModelChoice c) {
   final e = c.endpoint;
-  if (e == null) {
-    return PlanaImageClient(
-      baseUrl: backendBase,
-      sessionId: sessionId,
-      channel: c.model,
-    );
-  }
   return switch (e.format) {
     AgentApiFormat.google ||
     AgentApiFormat.vertex => GeminiImageClient(e, c.model),
@@ -156,123 +143,6 @@ Object? _json(String body) {
     return jsonDecode(body);
   } on FormatException {
     return null;
-  }
-}
-
-/// 后端渠道:扣用户自己的免费额度,要 Bot 授权。
-class PlanaImageClient implements ImageGenClient {
-  PlanaImageClient({
-    required this.baseUrl,
-    required this.sessionId,
-    required this.channel,
-  });
-
-  final String baseUrl;
-  final String sessionId;
-  final String channel;
-
-  /// 两次收到数据之间最多等多久。后端静默期每 15 秒推一行心跳。
-  static const idleTimeout = Duration(seconds: 90);
-
-  @override
-  Future<Uint8List> generate(
-    ImageGenInput input, {
-    required http.Client client,
-  }) async {
-    if (baseUrl.isEmpty) throw AgentFailure(l10nNow.backendUnset);
-    final req = http.Request('POST', Uri.parse('$baseUrl/api/agent/image'))
-      ..followRedirects = false
-      ..headers.addAll({
-        'Content-Type': 'application/json',
-        'Accept': 'text/event-stream',
-        'Authorization': 'Bearer $sessionId',
-        kAppVersionHeader: kAppVersion,
-      })
-      ..bodyBytes = utf8.encode(
-        jsonEncode({
-          'channel': channel,
-          'prompt': input.prompt,
-          'images': [
-            for (final i in input.images) 'data:${i.mime};base64,${i.data}',
-          ],
-          'aspect': input.aspect,
-          'size': input.size,
-        }),
-      );
-    final silent = AgentFailure(l10nNow.noDataIn('${idleTimeout.inSeconds}'));
-    final http.StreamedResponse resp;
-    try {
-      resp = await client.send(req).timeout(idleTimeout);
-    } on TimeoutException {
-      throw silent;
-    } catch (e) {
-      throw AgentFailure('$e');
-    }
-    if (resp.statusCode < 200 || resp.statusCode >= 300) {
-      final String errBody;
-      try {
-        errBody = _utf8.convert(
-          await resp.stream.toBytes().timeout(idleTimeout),
-        );
-      } on TimeoutException {
-        throw silent;
-      } catch (e) {
-        throw AgentFailure('$e');
-      }
-      throw _httpError(resp.statusCode, errBody);
-    }
-
-    Uint8List? handleFrame(String name, String raw) {
-      if (name.isEmpty && raw.isEmpty) return null;
-      final map = switch (_json(raw)) {
-        final Map m => m,
-        _ => const {},
-      };
-      switch (name) {
-        case 'final':
-          final b64 = map['image'];
-          if (b64 is! String || b64.trim().isEmpty) return null;
-          return _decodeBase64Image(b64);
-        case 'error':
-          final message = '${map['message'] ?? ''}'.trim();
-          throw AgentFailure(message.isEmpty ? raw : message);
-      }
-      return null;
-    }
-
-    // 一帧 = 若干行 + 一个空行。`event:` 定类型,`data:` 装 JSON;`:` 开头的是心跳
-    var event = '';
-    final data = StringBuffer();
-    final lines = resp.stream
-        .transform(_utf8)
-        .transform(const LineSplitter())
-        .timeout(idleTimeout, onTimeout: (sink) => sink.addError(silent));
-    try {
-      await for (final line in lines) {
-        if (line.isNotEmpty) {
-          if (line.startsWith('event:')) {
-            event = line.substring(6).trim();
-          } else if (line.startsWith('data:')) {
-            if (data.isNotEmpty) data.write('\n');
-            data.write(line.substring(5).trim());
-          }
-          continue;
-        }
-        final raw = data.toString();
-        final name = event;
-        event = '';
-        data.clear();
-        if (handleFrame(name, raw) case final bytes?) return bytes;
-      }
-    } on AgentFailure {
-      rethrow;
-    } catch (e) {
-      throw AgentFailure('$e');
-    }
-    if (event.isNotEmpty || data.isNotEmpty) {
-      if (handleFrame(event, data.toString()) case final bytes?) return bytes;
-    }
-    throw AgentFailure(l10nNow.channelEndedEarly);
   }
 }
 

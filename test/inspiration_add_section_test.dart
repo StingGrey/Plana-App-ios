@@ -2,7 +2,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:plana_app/core/auth/bot_session_store.dart';
 import 'package:plana_app/core/store/app_stores.dart';
 import 'package:plana_app/core/store/gen_settings.dart';
 import 'package:plana_app/core/store/ui_prefs.dart';
@@ -14,7 +13,6 @@ import 'package:plana_app/features/inspiration/codex/codex_community.dart';
 import 'package:plana_app/features/inspiration/codex/codex_models.dart';
 import 'package:plana_app/features/inspiration/codex/codex_sheets.dart';
 import 'package:plana_app/features/inspiration/inspiration_page.dart';
-import 'package:plana_app/features/inspiration/public_tags.dart';
 import 'package:plana_app/features/inspiration/tag_library.dart';
 import 'package:plana_app/features/inspiration/tag_models.dart';
 import 'package:plana_app/features/profile/gen_settings_page.dart';
@@ -30,11 +28,6 @@ class _Library extends TagLibrary {
 
   @override
   Future<void> markUsed(TagCategory category, List<String> ids) async {}
-}
-
-class _Session extends BotSessionNotifier {
-  @override
-  Future<BotSession?> build() async => null;
 }
 
 class _GenSettings extends GenSettingsNotifier {
@@ -61,15 +54,7 @@ void main() {
         tagLibraryProvider.overrideWith(
           () => _Library(TagLibraryState(entries: entries)),
         ),
-        botSessionProvider.overrideWith(_Session.new),
         genSettingsProvider.overrideWith(_GenSettings.new),
-        publicTagsProvider(
-          TagCategory.character,
-        ).overrideWith((_) async => const []),
-        publicTagsProvider(
-          TagCategory.artist,
-        ).overrideWith((_) async => const []),
-        tagAuthorNamesProvider.overrideWith((_) async => const {}),
       ],
     );
     addTearDown(container.dispose);
@@ -321,7 +306,7 @@ void main() {
       type: CodexType.pack,
     );
     expect(gen.state.characters.single.enabled, isTrue);
-    gen.setModel(animaModels.first);
+    gen.setModel('Discontinued Model');
     codexAddToPrompt(
       ref,
       const CodexEntry(id: 'scene', title: '风景', tags: 'lake'),
@@ -451,13 +436,13 @@ void main() {
     // 4. 非 NAI 模型:整段(含角色段)新建一个分区,不拆角色卡
     notifier.clearPositive();
     notifier.clearCharacters();
-    notifier.setModel(animaModels.first);
+    notifier.setModel('Discontinued Model');
     notifier.setPrompts(positive: '1girl');
     final r4 = codexAddToPrompt(
       ref,
       const CodexEntry(
         id: 'e4',
-        title: 'Anima词条',
+        title: '旧模型词条',
         tags: 'sunset',
         characters: [CodexCharacter('char1', 'girl, hat')],
       ),
@@ -466,7 +451,7 @@ void main() {
     gen = ref.read(generateProvider);
     expect(gen.prompt, '1girl');
     expect(gen.promptRaw, isEmpty);
-    expect([for (final s in gen.sections) s.name], ['主体', 'Anima词条']);
+    expect([for (final s in gen.sections) s.name], ['主体', '旧模型词条']);
     expect(gen.sections[1].positive, contains('sunset'));
     expect(gen.sections[1].positive, contains('girl, hat'));
     expect(gen.characters, isEmpty);

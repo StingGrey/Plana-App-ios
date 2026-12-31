@@ -39,7 +39,6 @@ class GenSettings {
   /// 会想关它的只有一种情况:用了第三方接口(见 `NaiKey.endpoint`),而对面
   /// 只实现了非流式那个端点。官方接口两个都在,没必要关。
   ///
-  /// Bot 线不看这个:那条的进度来自后端 WS,与 NAI 的流式端点无关。
   final bool streamGen;
 
   /// 透明图(V5)的 alpha 编码约定:true = 直通 Straight(RGB 是原色,PS/AE
@@ -48,8 +47,7 @@ class GenSettings {
   final bool straightAlpha;
 
   /// 成图保持图片格式:true = 存 NAI 给的无损 WebP(体积约小三成),false = 存 PNG。
-  /// 直连按它填 `image_format`;bot 线后端始终发 WebP,false 时在本地还原成 PNG
-  /// (见 bot_stream)。像素、alpha 隐写和参数两种格式一样;保存 / 分享时按「保存格式」出。
+  /// 影响生成请求的 image_format，保存和分享仍按保存格式导出。
   final bool keepWebp;
 
   /// 主提示词分区功能的总开关;关闭后所有入口均直接读写单一主提示词。

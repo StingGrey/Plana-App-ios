@@ -1,36 +1,28 @@
 import 'dart:async';
-import 'dart:convert';
+
 import 'dart:io';
-import 'dart:isolate';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path_provider/path_provider.dart';
 
 import '../../core/ui/app_modals.dart';
-import '../../core/auth/bot_session_store.dart';
-import '../../core/net/anlas_provider.dart';
-import '../../core/net/backend_client.dart';
-import '../../core/net/remote_image.dart';
-import '../../core/store/cache_sweep.dart' show kShareCacheDir;
+
 import '../../core/theme/app_skin.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/ui/fast_scroll_handle.dart';
 import '../../core/ui/scroll_memory.dart';
 import '../../core/ui/selection_bar.dart';
 import '../../core/util/document_save.dart';
-import '../../core/util/friendly_error.dart';
+
 import '../../core/util/image_pick.dart';
 import '../generate/generate_state.dart';
 import '../generate/models.dart' show CharRefItem, VibeItem;
 import '../generate/nai_request.dart' show naiModelId;
 import '../generate/vibe_cache.dart' show vibeCacheProvider;
-import '../generate/vibe_encoder.dart';
-import '../generate/widgets/common.dart'
-    show ParamSlider, confirmDialog, hintSnack;
+
+import '../generate/widgets/common.dart' show confirmDialog, hintSnack;
 import 'naiv4vibe_codec.dart' show kModelToEncodingKey;
-import 'public_vibes.dart';
 import 'vibe_detail_sheet.dart';
 import 'vibe_import.dart' show ingestVibeFiles;
 import 'vibe_library.dart';
@@ -39,7 +31,6 @@ import '../../l10n/l10n.dart';
 import '../generate/display_names.dart';
 import '../../core/ui/expressive/loading_indicator.dart';
 import '../../core/ui/expressive/empty_art.dart';
-import '../../core/ui/expressive/thumb_stretch.dart';
 
 // 状态圆点:压在缩略图上,不能跟种子色走 —— 单一来源见 [FixedSemantic]
 const _dotOk = FixedSemantic.ok; // 当前模型可用
@@ -48,40 +39,12 @@ const _dotWarn = FixedSemantic.warn; // 缺当前模型编码,不可用
 // 保留标签「收藏」:固定显示在「全部」右侧、不可在管理里删除,按含此标签的条目筛选。
 const _kFavTag = '收藏';
 
-Future<String?> _normalizePublicVibeInIsolate(String text) =>
-    Isolate.run(() => _normalizePublicVibeJson(text));
-
-String? _normalizePublicVibeJson(String text) {
-  try {
-    final decoded = jsonDecode(text);
-    return decoded is Map<String, dynamic> ? jsonEncode(decoded) : null;
-  } catch (_) {
-    return null;
-  }
-}
-
 /// 顶部各行统一的左右边距;行尾若是 IconButton,用 [_kIconEdge]
 /// (减去按钮 8px 内衬)让图标视觉边与其他行对齐。
 const _kEdge = 14.0;
 const _kIconEdge = 6.0;
 
-/// 发布时可选的编码模型(v4 家族)。发布必须至少编码其一。
-const _publishEncodeModels = [
-  ('nai-diffusion-4-5-full', 'NAI 4.5 Full'),
-  ('nai-diffusion-4-5-curated', 'NAI 4.5 Curated'),
-  ('nai-diffusion-4-full', 'NAI 4 Full'),
-  ('nai-diffusion-4-curated-preview', 'NAI 4 Curated'),
-];
-
-String _encModelLabel(String modelId) {
-  for (final (id, label) in _publishEncodeModels) {
-    if (id == modelId) return label;
-  }
-  return modelId;
-}
-
-/// Vibe 管理器:单列横条(勾选=已加入生成、点卡即加/移)+ 本地/公共双 Tab +
-/// 标签筛选 + 底部两层批量栏。导入入口在右上角,列表按最近导入排序。
+/// 管理本机 Vibe，支持标签筛选、导入导出与多选添加。
 class VibeLibraryPage extends ConsumerStatefulWidget {
   const VibeLibraryPage({super.key});
 
@@ -89,42 +52,14 @@ class VibeLibraryPage extends ConsumerStatefulWidget {
   ConsumerState<VibeLibraryPage> createState() => _VibeLibraryPageState();
 }
 
-class _VibeLibraryPageState extends ConsumerState<VibeLibraryPage>
-    with SingleTickerProviderStateMixin {
-  // 本地 | 公共库(对齐 mockup 顺序,默认本地)。
-  // 只用来判「序号真的换了没」,不参与布局取值 —— 参与了就会跨页抖(见 build)。
-  int _lastTabIndex = 0;
-  late final TabController _tab = TabController(length: 2, vsync: this)
-    ..addListener(() {
-      // 只在 tab 序号真正切换时重建;忽略滑动中每帧的 offset 通知
-      // (否则整页每帧重建 = 卡顿)。
-      if (_tab.index == _lastTabIndex) return;
-      _lastTabIndex = _tab.index;
-      // 离开公共 tab 时退出多选
-      if (_tab.index != 1 && _publicMulti) {
-        _publicMulti = false;
-        _publicSel.clear();
-      }
-      setState(() {});
-    });
+class _VibeLibraryPageState extends ConsumerState<VibeLibraryPage> {
   String _search = '';
   String? _tagFilter; // null = 全部
   bool _busy = false;
-  final Set<String> _collecting = {}; // 公共 vibe 下载中的 filename
-
-  // 公共库多选模式(长按进入)+ 已选 filename 集合。
-  bool _publicMulti = false;
-  final Set<String> _publicSel = {};
-
-  // 公共库「待下载」选择:点选只标记,确认选择时才批量下载并加入生成。
-  final Set<String> _publicPending = {};
-  // 确认下载进度:(已完成/正在下载序号, 总数);null = 非下载中。
-  (int, int)? _downloading;
 
   // 本页是 push 出来的路由,弹回即销毁(路由自带的 PageStorage 桶也随之作废),
   // 所以滚动位置记到进程级的 ScrollMemory 里,重进本页才落得回原处。
   final _localScroll = MemoScrollController('vibe.local');
-  final _publicScroll = MemoScrollController('vibe.public');
 
   /// 进入页面时的 vibe 快照(返回 = 放弃本次全部增删,还原它)。
   /// 点卡即时加入生成面板,没有「攒到最后才生效」的缓冲,反悔只能靠这份底片。
@@ -143,9 +78,7 @@ class _VibeLibraryPageState extends ConsumerState<VibeLibraryPage>
 
   @override
   void dispose() {
-    _tab.dispose();
     _localScroll.dispose();
-    _publicScroll.dispose();
     super.dispose();
   }
 
@@ -209,7 +142,7 @@ class _VibeLibraryPageState extends ConsumerState<VibeLibraryPage>
     await _addEntryToGenerate(e);
   }
 
-  /// 库条目 → 生成面板(本地/公共收藏后共用)。
+  /// 把库条目添加到生成面板。
   Future<void> _addEntryToGenerate(VibeEntry e) async {
     if (!_addingVibes.add(e.id)) return;
     try {
@@ -250,98 +183,6 @@ class _VibeLibraryPageState extends ConsumerState<VibeLibraryPage>
     } finally {
       _addingVibes.remove(e.id);
     }
-  }
-
-  // ---- 公共库:点选只标记(待下载),确认选择时才下载并加入生成 ----
-
-  bool _publicCompatible(PublicVibeMeta m) =>
-      m.hasImage || m.supportedModels.contains(_modelKey);
-
-  /// 公共卡是否勾选:待下载 或 已收藏且已在生成面板。
-  bool _publicChecked(PublicVibeMeta m) {
-    if (_publicPending.contains(m.filename)) return true;
-    final e = _lib.entryByOriginFilename(m.filename);
-    return e != null && _activeItemId(e) != null;
-  }
-
-  /// 点选公共卡(非多选):已加入生成→立即移出;否则切换「待下载」标记(不下载)。
-  void _togglePublicSelect(PublicVibeMeta m) {
-    final e = _lib.entryByOriginFilename(m.filename);
-    final activeId = e == null ? null : _activeItemId(e);
-    setState(() {
-      if (activeId != null) {
-        ref.read(generateProvider.notifier).removeVibe(activeId);
-        _publicPending.remove(m.filename);
-      } else if (!_publicPending.remove(m.filename)) {
-        _publicPending.add(m.filename);
-      }
-    });
-  }
-
-  /// 确认选择:下载所有「待下载」公共 vibe(落本地库)并加入生成,然后返回。
-  Future<void> _confirmSelection() async {
-    final all = ref.read(publicVibesProvider).value ?? const <PublicVibeMeta>[];
-    final metas = [
-      for (final m in all)
-        if (_publicPending.contains(m.filename)) m,
-    ];
-    if (metas.isEmpty) {
-      Navigator.of(context).pop();
-      return;
-    }
-    var fail = 0;
-    for (var i = 0; i < metas.length; i++) {
-      if (!mounted) return;
-      setState(() => _downloading = (i + 1, metas.length));
-      final m = metas[i];
-      try {
-        var entry = _lib.entryByOriginFilename(m.filename);
-        if (entry == null) {
-          final text = await _fetchPublicText(m);
-          if (text != null) {
-            final entries = await _lib.importVibeText(
-              text,
-              fallbackName: m.name,
-              originFilename: m.filename,
-            );
-            entry = entries.isEmpty ? null : entries.first;
-          }
-        }
-        if (entry == null) {
-          fail++;
-          continue;
-        }
-        if (_activeItemId(entry) == null) {
-          final data = await _lib.loadForGenerate(entry);
-          if (data == null) {
-            fail++;
-            continue;
-          }
-          ref
-              .read(generateProvider.notifier)
-              .addVibe(
-                image: data.image,
-                name: entry.name,
-                imageHash: data.imageHash,
-                strength: entry.defaultStrength ?? 0.6,
-                infoExtracted: data.image != null
-                    ? (entry.defaultInfoExtracted ?? 1.0)
-                    : data.fixedInfoExtracted,
-                encodedByModel: data.encodedByModel,
-                sourceId: entry.id,
-              );
-        }
-      } catch (_) {
-        fail++;
-      }
-    }
-    if (!mounted) return;
-    setState(() {
-      _downloading = null;
-      _publicPending.clear();
-    });
-    if (fail > 0) hintSnack(context, '$fail 条下载失败', icon: Icons.error_outline);
-    if (mounted) Navigator.of(context).pop();
   }
 
   // ---- 导入(右上角) ----
@@ -468,12 +309,6 @@ class _VibeLibraryPageState extends ConsumerState<VibeLibraryPage>
       notifier.removeVibe(v.id);
     }
     setState(() {});
-  }
-
-  /// 取消选择:清掉已加入生成的 vibe + 公共库待下载标记(选择归零,不返回)。
-  void _clearAllSelection() {
-    _publicPending.clear();
-    _clearActive();
   }
 
   /// 返回键的动作:还原进入页面时的快照(放弃本次全部增删,含被互斥停用的
@@ -628,329 +463,6 @@ class _VibeLibraryPageState extends ConsumerState<VibeLibraryPage>
     if (mounted) setState(() {});
   }
 
-  /// 发布到公共库(对齐 web:主名称 + Strength/IE 两个参数 + 选模型编码 → POST /vibes/upload)。
-  /// 需 Bot 授权;必须先为所选模型编码(缓存优先,未命中扣 2 Anlas/个),编码成功才上传。
-  /// 上传的是整条 .naiv4vibe(含图与合并后的编码)。
-  Future<void> _publishToPublic(VibeEntry e) async {
-    final session = await ref.read(botSessionProvider.future);
-    if (!mounted) return;
-    if (session == null) {
-      hintSnack(
-        context,
-        context.l10n.notAvailableYet,
-        icon: Icons.info_outline,
-      );
-      return;
-    }
-    final res =
-        await showAppSheet<
-          ({String name, double strength, double ie, List<String> models})
-        >(
-          context: context,
-          isScrollControlled: true,
-          useSafeArea: true,
-          builder: (_) => _PublishSheet(
-            initialName: e.name,
-            initialStrength: e.defaultStrength ?? 0.6,
-            initialIe: e.defaultInfoExtracted ?? 1.0,
-            hasImage: e.hasImage,
-          ),
-        );
-    if (res == null || !mounted) return;
-    setState(() => _busy = true);
-    try {
-      // 1) 必须编码:为所选模型在目标 IE 编码(缓存优先;失败则中止发布)。
-      if (e.hasImage && res.models.isNotEmpty) {
-        final img = await _lib.loadImageBytes(e);
-        final hash = e.imageHash;
-        if (img == null || hash == null) {
-          if (mounted) {
-            hintSnack(context, '无法读取原图,发布已取消', icon: Icons.error_outline);
-          }
-          return;
-        }
-        final encoder = ref.read(vibeEncoderProvider);
-        var spent = false;
-        for (final model in res.models) {
-          final hit = await encoder.cached(
-            imageHash: hash,
-            model: model,
-            infoExtracted: res.ie,
-          );
-          if (hit != null) continue; // 已缓存,免费
-          if (mounted) {
-            hintSnack(
-              context,
-              '正在编码 ${_encModelLabel(model)} · IE ${res.ie.toStringAsFixed(2)}…',
-              icon: Icons.bolt_outlined,
-            );
-          }
-          await encoder.encode(
-            image: img,
-            imageHash: hash,
-            model: model,
-            infoExtracted: res.ie,
-            useGate: true,
-          );
-          spent = true;
-        }
-        if (spent) unawaited(ref.read(anlasProvider.notifier).refresh());
-      }
-      // 2) 导出整条(合并刚生成的编码)并覆写发布参数。
-      final raw = jsonDecode(await _lib.exportText(e)) as Map<String, dynamic>;
-      raw['name'] = res.name;
-      final info = raw['importInfo'] is Map
-          ? (raw['importInfo'] as Map).cast<String, dynamic>()
-          : <String, dynamic>{};
-      info['strength'] = res.strength;
-      info['information_extracted'] = res.ie;
-      raw['importInfo'] = info;
-      // 3) 上传。
-      final result = await ref
-          .read(backendClientProvider)
-          .uploadPublicVibe(
-            sessionId: session.sessionId,
-            vibeData: raw,
-            name: res.name,
-          );
-      if (!mounted) return;
-      if (result.success) {
-        ref.invalidate(publicVibesProvider);
-        hintSnack(
-          context,
-          '已发布到公共库:${result.filename ?? res.name}',
-          icon: Icons.check_circle_outline,
-        );
-      } else {
-        hintSnack(
-          context,
-          result.message.isEmpty ? '发布失败' : result.message,
-          icon: Icons.error_outline,
-        );
-      }
-    } on BackendException catch (err) {
-      if (mounted) {
-        hintSnack(context, '发布失败:${err.message}', icon: Icons.error_outline);
-      }
-    } catch (err) {
-      if (mounted) {
-        hintSnack(
-          context,
-          '编码或发布失败:${friendlyError(err)}',
-          icon: Icons.error_outline,
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  // 公共行:收藏(下载落库不加入) / 下载文件到设备
-  Future<String?> _fetchPublicText(PublicVibeMeta m) async {
-    final session = await ref.read(botSessionProvider.future);
-    if (session == null) return null;
-    return ref
-        .read(backendClientProvider)
-        .getPublicVibeFileText(session.sessionId, m.filename);
-  }
-
-  Future<void> _collectPublic(PublicVibeMeta m) async {
-    if (_lib.entryByOriginFilename(m.filename) != null) {
-      hintSnack(context, '已在本地库', icon: Icons.info_outline);
-      return;
-    }
-    setState(() => _collecting.add(m.filename));
-    try {
-      final text = await _fetchPublicText(m);
-      if (text != null) {
-        await _lib.importVibeText(
-          text,
-          fallbackName: m.name,
-          originFilename: m.filename,
-        );
-        if (mounted) {
-          hintSnack(context, '已收藏到本地', icon: Icons.check_circle_outline);
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        hintSnack(
-          context,
-          '收藏失败:${friendlyError(e)}',
-          icon: Icons.error_outline,
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _collecting.remove(m.filename));
-    }
-  }
-
-  // ---- 公共库多选 ----
-
-  void _enterPublicMulti(String filename) {
-    Haptics.selection();
-    setState(() {
-      _publicMulti = true;
-      _publicSel
-        ..clear()
-        ..add(filename);
-    });
-  }
-
-  void _togglePublicSel(String filename) {
-    setState(() {
-      if (!_publicSel.remove(filename)) _publicSel.add(filename);
-      if (_publicSel.isEmpty) _publicMulti = false; // 全部取消则退出
-    });
-  }
-
-  void _exitPublicMulti() => setState(() {
-    _publicMulti = false;
-    _publicSel.clear();
-  });
-
-  List<PublicVibeMeta> _visiblePublic() {
-    final all = ref.read(publicVibesProvider).value ?? const <PublicVibeMeta>[];
-    final q = _search.trim().toLowerCase();
-    return q.isEmpty
-        ? all
-        : [
-            for (final m in all)
-              if (m.name.toLowerCase().contains(q)) m,
-          ];
-  }
-
-  void _selectAllPublic() {
-    final vis = _visiblePublic();
-    setState(() {
-      if (vis.isNotEmpty && _publicSel.length >= vis.length) {
-        _publicSel.clear();
-        _publicMulti = false;
-      } else {
-        _publicSel
-          ..clear()
-          ..addAll(vis.map((m) => m.filename));
-      }
-    });
-  }
-
-  List<PublicVibeMeta> _selectedPublicMetas() => [
-    for (final m in _visiblePublic())
-      if (_publicSel.contains(m.filename)) m,
-  ];
-
-  /// 批量收藏所选公共 vibe 到本地库(已在库的跳过)。
-  Future<void> _collectPublicSelected() async {
-    final metas = _selectedPublicMetas();
-    if (metas.isEmpty) return;
-    setState(() => _busy = true);
-    var ok = 0, skip = 0, fail = 0;
-    for (final m in metas) {
-      if (_lib.entryByOriginFilename(m.filename) != null) {
-        skip++;
-        continue;
-      }
-      try {
-        final text = await _fetchPublicText(m);
-        if (text != null) {
-          await _lib.importVibeText(
-            text,
-            fallbackName: m.name,
-            originFilename: m.filename,
-          );
-          ok++;
-        } else {
-          fail++;
-        }
-      } catch (_) {
-        fail++;
-      }
-    }
-    if (!mounted) return;
-    setState(() => _busy = false);
-    final parts = [
-      if (ok > 0) '收藏 $ok',
-      if (skip > 0) '已在库 $skip',
-      if (fail > 0) '失败 $fail',
-    ];
-    hintSnack(
-      context,
-      parts.isEmpty ? '无可收藏' : parts.join(' · '),
-      icon: fail > 0 ? Icons.error_outline : Icons.check_circle_outline,
-    );
-  }
-
-  /// 批量打包所选公共 vibe 为 .naiv4vibebundle 流式落盘后保存到设备。
-  Future<void> _bundlePublicSelected() async {
-    final metas = _selectedPublicMetas();
-    if (metas.isEmpty) return;
-    setState(() => _busy = true);
-    File? tmp;
-    IOSink? sink;
-    try {
-      final dir = Directory(
-        '${(await getTemporaryDirectory()).path}/$kShareCacheDir',
-      );
-      await dir.create(recursive: true);
-      tmp = File(
-        '${dir.path}/public_vibes_${DateTime.now().microsecondsSinceEpoch}.tmp',
-      );
-      sink = tmp.openWrite();
-      sink.write(
-        '{"identifier":"novelai-vibe-transfer-bundle","version":1,"vibes":[',
-      );
-      var count = 0;
-      for (final m in metas) {
-        final text = await _fetchPublicText(m);
-        if (text == null) continue;
-        final valid = await _normalizePublicVibeInIsolate(text);
-        if (valid == null) continue;
-        if (count > 0) sink.write(',');
-        sink.write(valid);
-        await sink.flush();
-        count++;
-      }
-      sink.write(']}');
-      await sink.flush();
-      await sink.close();
-      sink = null;
-      if (count == 0) {
-        if (mounted) {
-          hintSnack(context, '打包失败:无可用内容', icon: Icons.error_outline);
-        }
-        return;
-      }
-      final path = await saveFileAs(
-        tmp,
-        fileName: 'public_vibes_$count.naiv4vibebundle',
-        mime: 'application/octet-stream',
-      );
-      if (path != null && mounted) {
-        hintSnack(
-          context,
-          '已打包 $count 条 Vibe',
-          icon: Icons.check_circle_outline,
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        hintSnack(
-          context,
-          '打包失败:${friendlyError(e)}',
-          icon: Icons.error_outline,
-        );
-      }
-    } finally {
-      try {
-        await sink?.close();
-      } catch (_) {}
-      try {
-        await tmp?.delete();
-      } catch (_) {}
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   // ---- 列表数据 ----
 
   List<VibeEntry> _visible(List<VibeEntry> all) {
@@ -986,11 +498,6 @@ class _VibeLibraryPageState extends ConsumerState<VibeLibraryPage>
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        // 公共库多选态:先退多选,不退页
-        if (_publicMulti) {
-          _exitPublicMulti();
-          return;
-        }
         _cancel();
       },
       child: _scaffold(scheme, all, vibes, checked),
@@ -1067,29 +574,8 @@ class _VibeLibraryPageState extends ConsumerState<VibeLibraryPage>
               ),
             ),
           ),
-          // 分段 Tab。底距**恒为 0**:两页的差别由各自页内出。
-          //
-          // 从前这里写的是 `_lastTabIndex == 0 ? 0 : 8` —— 可这个 Padding 在
-          // TabBarView **外面**,序号一翻,两页一起往下挪 8px;而序号是滑到
-          // 半程才翻的,和横向滑动动画脱钩,看上去就是列表在切换途中平白下沉
-          // 一截。跨页共享的盒子不能按当前页调尺寸。
-          Padding(
-            padding: const EdgeInsets.fromLTRB(_kEdge, 8, _kEdge, 0),
-            child: _segTabs(scheme, all?.length ?? 0),
-          ),
           Expanded(
-            child: TabBarView(
-              controller: _tab,
-              children: [
-                all == null ? const CenteredLoading() : _localTab(all),
-                // 公共页没有标签筛选行顶开间距,自己补一档 —— 放在页内、
-                // 滚动区之外:既不影响本地页,滚动时这道缝也留得住。
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: _publicTab(),
-                ),
-              ],
-            ),
+            child: all == null ? const CenteredLoading() : _localTab(all),
           ),
         ],
       ),
@@ -1097,124 +583,7 @@ class _VibeLibraryPageState extends ConsumerState<VibeLibraryPage>
     );
   }
 
-  Widget _segTabs(ColorScheme scheme, int localCount) {
-    return SizedBox(
-      height: 42,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: context.pageControlFill,
-          borderRadius: BorderRadius.circular(99),
-        ),
-        child: Stack(
-          children: [
-            // 视觉层:滑动指示器 + 渐变标签(随 tab 动画重建,无手势)。
-            Positioned.fill(
-              child: AnimatedBuilder(
-                animation: _tab.animation!,
-                builder: (context, _) {
-                  final t = _tab.animation!.value.clamp(0.0, 1.0);
-                  return LayoutBuilder(
-                    builder: (context, c) {
-                      final segW = c.maxWidth / 2;
-                      // 滑块走在两格之间时略微拉长、到位缩回
-                      final stretch = Motion.reduced(context)
-                          ? 0.0
-                          : segW * .22 * thumbStretch(t);
-                      return Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          Positioned(
-                            top: 3,
-                            bottom: 3,
-                            left: 3 + t * segW - stretch / 2,
-                            width: segW - 6 + stretch,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: context.segThumb,
-                                borderRadius: BorderRadius.circular(99),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: .06),
-                                    blurRadius: 4,
-                                    offset: const Offset(0, 1),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          Row(
-                            children: [
-                              _segLabel(
-                                0,
-                                Icons.smartphone,
-                                context.l10n.localCount(localCount),
-                                t,
-                              ),
-                              _segLabel(
-                                1,
-                                Icons.public,
-                                context.l10n.publicLibrary,
-                                t,
-                              ),
-                            ],
-                          ),
-                        ],
-                      );
-                    },
-                  );
-                },
-              ),
-            ),
-            // 手势层:稳定不重建,整段任意位置可点(避免高频重建吞掉点击)。
-            Positioned.fill(
-              child: Row(
-                children: [
-                  for (var i = 0; i < 2; i++)
-                    Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => _tab.animateTo(i),
-                        child: const SizedBox.expand(),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// 分段控件的标签(纯视觉,无手势):颜色随指示器位置在灰↔主色间渐变。
-  Widget _segLabel(int i, IconData icon, String label, double t) {
-    final scheme = context.scheme;
-    final sel = i == 0 ? 1 - t : t; // 越靠近该 tab 越接近 1
-    final color = Color.lerp(
-      scheme.onSurfaceVariant,
-      context.segLabel(scheme.primary),
-      sel,
-    );
-    return Expanded(
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: 15, color: color),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: context.texts.labelLarge!.copyWith(
-              fontWeight: FontWeight.w700,
-              color: color,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _localTab(List<VibeEntry> all) {
-    // 标签(分组)筛选行 —— 紧贴本地/公共切换行下方(全部/最近 + 标签 + 管理)
     final tags = _lib.knownTags; // 含新建但尚未挂条目的空标签
     final list = _visible(all);
     return Column(
@@ -1363,8 +732,6 @@ class _VibeLibraryPageState extends ConsumerState<VibeLibraryPage>
         ),
       );
     }
-    // 发布到公共库是纯后端功能:只看有没有 Bot 会话,与生成走哪条路无关。
-    final canPublish = ref.watch(botSessionProvider).value != null;
     return FastScrollHandle(
       child: GridView.builder(
         controller: _localScroll,
@@ -1389,175 +756,8 @@ class _VibeLibraryPageState extends ConsumerState<VibeLibraryPage>
             onDetail: () => _openDetail(e),
             onExport: () => _exportOne(e),
             onEditTags: () => _editTags(e),
-            onPublish: canPublish ? () => _publishToPublic(e) : null,
           );
         },
-      ),
-    );
-  }
-
-  Widget _publicHint(IconData icon, String text, {VoidCallback? onRetry}) {
-    final scheme = context.scheme;
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          EmptyArt(icon, size: 88),
-          const SizedBox(height: 16),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 40),
-            child: Text(
-              text,
-              textAlign: TextAlign.center,
-              style: context.texts.bodySmall!.copyWith(
-                color: scheme.onSurfaceVariant,
-                height: 1.5,
-              ),
-            ),
-          ),
-          if (onRetry != null) ...[
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('点击重试'),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _publicTab() {
-    // 公共库是纯后端功能:只要授权过 Bot 就能用,不要求把生成也切到 Bot。
-    final session = ref.watch(botSessionProvider).value;
-    if (session == null) {
-      return _publicHint(Icons.cloud_off, context.l10n.publicVibeUnavailable);
-    }
-    final async = ref.watch(publicVibesProvider);
-    return async.when(
-      loading: () => const CenteredLoading(),
-      error: (e, _) => e is StateError
-          ? _publicHint(Icons.cloud_off, context.l10n.publicVibeUnavailable)
-          : _publicHint(
-              Icons.error_outline,
-              '加载公共库失败',
-              onRetry: () => ref.invalidate(publicVibesProvider),
-            ),
-      data: (all) {
-        final q = _search.trim().toLowerCase();
-        final list = q.isEmpty
-            ? all
-            : [
-                for (final m in all)
-                  if (m.name.toLowerCase().contains(q)) m,
-              ];
-        return RefreshIndicator(
-          onRefresh: () async {
-            ref.invalidate(publicVibesProvider);
-            await ref
-                .read(publicVibesProvider.future)
-                .catchError((_) => <PublicVibeMeta>[]);
-          },
-          child: list.isEmpty
-              ? ListView(
-                  children: [
-                    const SizedBox(height: 120),
-                    _publicHint(
-                      Icons.public_off,
-                      q.isEmpty ? '公共库暂无 Vibe' : '没有匹配的公共 Vibe',
-                    ),
-                  ],
-                )
-              : FastScrollHandle(
-                  child: GridView.builder(
-                    controller: _publicScroll,
-                    // 顶距 8:另外 8 由本页外层那圈 Padding 出,两段合起来仍是
-                    // 一档间距,只是外面那半留在了滚动区之外(滚动时不跟着走)。
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          mainAxisSpacing: 10,
-                          crossAxisSpacing: 10,
-                          childAspectRatio: 0.82,
-                        ),
-                    itemCount: list.length,
-                    itemBuilder: (context, i) {
-                      final m = list[i];
-                      final entry = _lib.entryByOriginFilename(m.filename);
-                      return _PublicVibeCard(
-                        meta: m,
-                        checked: _publicMulti
-                            ? _publicSel.contains(m.filename)
-                            : _publicChecked(m),
-                        collected: entry != null,
-                        collecting: _collecting.contains(m.filename),
-                        compatible: _publicCompatible(m),
-                        // 多选:点=选/取消;非多选:点=标记待下载(确认后才下)
-                        onTap: () {
-                          if (_publicMulti) {
-                            _togglePublicSel(m.filename);
-                          } else {
-                            _togglePublicSelect(m);
-                          }
-                        },
-                        // 长按:进入/切换多选
-                        onLongPress: () {
-                          if (_publicMulti) {
-                            _togglePublicSel(m.filename);
-                          } else {
-                            _enterPublicMulti(m.filename);
-                          }
-                        },
-                        // 收藏按钮(名称行右侧);多选模式隐藏
-                        onCollect: _publicMulti
-                            ? null
-                            : () => _collectPublic(m),
-                      );
-                    },
-                  ),
-                ),
-        );
-      },
-    );
-  }
-
-  // ---- 底部操作栏 ----
-
-  /// 公共库多选底栏:打包 / 收藏(作用于所选)+ 全选 + 退出多选。
-  /// 公共库多选态的底栏。左键仍是「取消选择」(清空勾选、留在多选里),
-  /// 主动作是退出多选 —— 和另外几条同一套版式。
-  Widget _publicMultiBar(ColorScheme scheme) {
-    final n = _publicSel.length;
-    final total = _visiblePublic().length;
-    final allSelected = n >= total && total > 0;
-    return SelectionBar(
-      // 多选态是显式进入的,进来就常驻,否则退不出去
-      visible: true,
-      onClear: n == 0 ? null : () => setState(_publicSel.clear),
-      actions: [
-        SelectionPill(
-          icon: Icons.archive_outlined,
-          label: '打包',
-          onTap: (n == 0 || _busy) ? null : _bundlePublicSelected,
-        ),
-        SelectionPill(
-          icon: Icons.favorite_border,
-          label: '收藏',
-          onTap: (n == 0 || _busy) ? null : _collectPublicSelected,
-        ),
-        SelectionPill(
-          icon: Icons.done_all,
-          label: allSelected ? '取消全选' : '全选',
-          onTap: total == 0 ? null : _selectAllPublic,
-        ),
-      ],
-      primary: FilledButton.icon(
-        onPressed: _exitPublicMulti,
-        style: selectionPrimaryStyle(),
-        icon: const Icon(Icons.close, size: 18),
-        label: Text('退出多选${n > 0 ? ' · 已选 $n' : ''}'),
       ),
     );
   }
@@ -1567,24 +767,16 @@ class _VibeLibraryPageState extends ConsumerState<VibeLibraryPage>
     List<VibeEntry> checked,
     List<VibeItem> vibes,
   ) {
-    // 公共库多选态:专用的「打包 / 收藏 / 全选 / 退出」栏。
-    if (_tab.index == 1 && _publicMulti) return _publicMultiBar(scheme);
     final activeCount = vibes.length;
     // 没有任何选择/待下载时收起,把整屏留给列表。
     // 「相对进入时有改动」也要露着:全部移出后底栏若消失,唯一出口就只剩返回,
     // 而返回=还原快照,刚做的移出会被撤销 —— 没有「确认」就没法把移出落地。
     final show =
-        activeCount > 0 ||
-        checked.isNotEmpty ||
-        _publicPending.isNotEmpty ||
-        _downloading != null ||
-        _changedFromSnapshot(vibes);
-    final downloading = _downloading != null;
-    final selCount = activeCount + _publicPending.length;
-    final local = _tab.index == 0 && checked.isNotEmpty;
+        activeCount > 0 || checked.isNotEmpty || _changedFromSnapshot(vibes);
+    final local = checked.isNotEmpty;
     return SelectionBar(
       visible: show,
-      onClear: downloading || selCount == 0 ? null : _clearAllSelection,
+      onClear: activeCount == 0 ? null : _clearActive,
       actions: [
         if (local) ...[
           SelectionPill(
@@ -1607,26 +799,14 @@ class _VibeLibraryPageState extends ConsumerState<VibeLibraryPage>
               onTap: () => _deleteChecked(checked),
             )
           : null,
-      // 确认 = 下载待下载的公共 vibe;下载中转进度并锁住
       primary: FilledButton.icon(
-        onPressed: downloading ? null : _confirmSelection,
+        onPressed: () => Navigator.of(context).pop(),
         style: selectionPrimaryStyle(),
-        icon: downloading
-            ? SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: scheme.onPrimary,
-                ),
-              )
-            : const Icon(Icons.check, size: 18),
+        icon: const Icon(Icons.check, size: 18),
         label: Text(
-          downloading
-              ? '下载中 ${_downloading!.$1}/${_downloading!.$2}'
-              : (selCount > 0
-                    ? context.l10n.confirmSelectionN(selCount)
-                    : context.l10n.confirmSelection),
+          activeCount > 0
+              ? context.l10n.confirmSelectionN(activeCount)
+              : context.l10n.confirmSelection,
         ),
       ),
     );
@@ -1663,7 +843,6 @@ String _encModelsShort(List<String> keys) {
 
 /// 双列网格卡片外壳:缩略图区(左上选中框 · 忙碌遮罩)+ 卡片体
 /// (名称行:名称 + 右侧操作 nameTrailing;副行:标签 + 编码状态)。
-/// 点卡 = onTap,长按 = onLongPress(公共多选)。
 /// 点卡主体 = onTap(加入/移出生成)。
 class _VibeCardShell extends StatelessWidget {
   const _VibeCardShell({
@@ -1674,7 +853,6 @@ class _VibeCardShell extends StatelessWidget {
     required this.thumbnail,
     required this.busy,
     required this.onTap,
-    this.onLongPress,
     this.nameTrailing,
     this.tagLabel,
   });
@@ -1687,9 +865,8 @@ class _VibeCardShell extends StatelessWidget {
   final Widget thumbnail;
   final bool busy; // 下载中
   final VoidCallback onTap;
-  final VoidCallback? onLongPress; // 长按(公共多选进入/切换)
-  final Widget? nameTrailing; // 名称行右侧(本地菜单 / 公共收藏)
-  final String? tagLabel; // 副行标签(公共无标签则 null)
+  final Widget? nameTrailing; // 名称行右侧菜单
+  final String? tagLabel; // 副行标签
 
   @override
   Widget build(BuildContext context) {
@@ -1716,7 +893,6 @@ class _VibeCardShell extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: busy ? null : onTap,
-          onLongPress: busy ? null : onLongPress,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1906,7 +1082,7 @@ class _CardMenuButton extends StatelessWidget {
   }
 }
 
-/// 本地卡片:点卡 = 加入/移出;右上菜单 = 详情/编辑标签/发布/导出/删除。
+/// Vibe 卡片提供详情、标签、导出和删除操作。
 class _VibeCard extends StatelessWidget {
   const _VibeCard({
     required this.entry,
@@ -1919,7 +1095,6 @@ class _VibeCard extends StatelessWidget {
     required this.onDetail,
     required this.onExport,
     required this.onEditTags,
-    this.onPublish,
   });
 
   final VibeEntry entry;
@@ -1935,9 +1110,6 @@ class _VibeCard extends StatelessWidget {
   final VoidCallback onDetail;
   final VoidCallback onExport;
   final VoidCallback onEditTags;
-
-  /// 发布到公共库(仅 Bot 模式提供;null = 不显示该菜单项)。
-  final VoidCallback? onPublish;
 
   @override
   Widget build(BuildContext context) {
@@ -1964,8 +1136,6 @@ class _VibeCard extends StatelessWidget {
               onDetail();
             case 'tags':
               onEditTags();
-            case 'publish':
-              onPublish?.call();
             case 'export':
               onExport();
             case 'delete':
@@ -1991,16 +1161,6 @@ class _VibeCard extends StatelessWidget {
               title: Text(context.l10n.editTags),
             ),
           ),
-          if (onPublish != null)
-            PopupMenuItem(
-              value: 'publish',
-              child: ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.public, size: 19),
-                title: Text(context.l10n.publishToPublic),
-              ),
-            ),
           PopupMenuItem(
             value: 'export',
             child: ListTile(
@@ -2032,316 +1192,6 @@ class _VibeCard extends StatelessWidget {
   }
 }
 
-/// 公共卡片:点卡 = 下载落库并加入(多选态=选/取消);长按进多选;
-/// 名称行右侧 = 收藏按钮(多选态隐藏)。
-class _PublicVibeCard extends StatelessWidget {
-  const _PublicVibeCard({
-    required this.meta,
-    required this.checked,
-    required this.collected,
-    required this.collecting,
-    required this.compatible,
-    required this.onTap,
-    this.onLongPress,
-    this.onCollect, // null = 不显示收藏(多选模式)
-  });
-
-  final PublicVibeMeta meta;
-  final bool checked;
-  final bool collected;
-  final bool collecting;
-  final bool compatible;
-  final VoidCallback onTap;
-  final VoidCallback? onLongPress;
-  final VoidCallback? onCollect;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = context.scheme;
-    return _VibeCardShell(
-      checked: checked,
-      compatible: compatible,
-      name: meta.name,
-      supportedModels: meta.supportedModels,
-      busy: collecting,
-      onTap: onTap,
-      onLongPress: onLongPress,
-      tagLabel: null,
-      thumbnail: meta.hasImage
-          ? RemoteImage(
-              meta.thumbnailUrl,
-              fit: BoxFit.cover,
-              loadingBuilder: (_, child, progress) => progress == null
-                  ? child
-                  : Container(
-                      color: scheme.surfaceContainerHigh,
-                      child: const Center(
-                        child: SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      ),
-                    ),
-              errorBuilder: (_, _, _) => _thumbPh(scheme),
-            )
-          : _thumbPh(scheme, icon: Icons.data_object),
-      nameTrailing: onCollect == null
-          ? null
-          : _CollectButton(
-              collected: collected,
-              onTap: (collecting || collected) ? null : onCollect,
-            ),
-    );
-  }
-}
-
-/// 名称行右侧的紧凑收藏按钮(公共卡片用):已收藏=绿实心,未收藏=描边。
-class _CollectButton extends StatelessWidget {
-  const _CollectButton({required this.collected, this.onTap});
-
-  final bool collected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = context.scheme;
-    return SizedBox(
-      width: 30,
-      height: 22,
-      child: IconButton(
-        tooltip: collected ? '已收藏' : '收藏到本地',
-        onPressed: onTap,
-        padding: EdgeInsets.zero,
-        iconSize: 20,
-        icon: Icon(
-          collected ? Icons.favorite : Icons.favorite_border,
-          size: 20,
-          color: collected ? _dotOk : scheme.onSurfaceVariant,
-        ),
-      ),
-    );
-  }
-}
-
-/// 发布到公共库 sheet(对齐 web):主名称 + Strength / Info Extracted + 选模型编码。
-/// 必须编码才能发布(有原图时至少选 1 个模型)。pop 返回 (name, strength, ie, models);取消 null。
-class _PublishSheet extends StatefulWidget {
-  const _PublishSheet({
-    required this.initialName,
-    required this.initialStrength,
-    required this.initialIe,
-    required this.hasImage,
-  });
-
-  final String initialName;
-  final double initialStrength;
-  final double initialIe;
-  final bool hasImage; // 无原图=纯编码 vibe,直接用自带编码发布
-
-  @override
-  State<_PublishSheet> createState() => _PublishSheetState();
-}
-
-class _PublishSheetState extends State<_PublishSheet> {
-  late final TextEditingController _nameCtl = TextEditingController(
-    text: widget.initialName,
-  );
-  late double _strength = widget.initialStrength;
-  late double _ie = widget.initialIe;
-  // 默认选两个 4.5 模型(对齐 web 端发布默认编码集)。
-  final Set<String> _models = {
-    'nai-diffusion-4-5-full',
-    'nai-diffusion-4-5-curated',
-  };
-
-  @override
-  void dispose() {
-    _nameCtl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = context.scheme;
-    final nameOk = _nameCtl.text.trim().isNotEmpty;
-    // 必须编码才能发布:有原图时至少选 1 个模型。
-    final canConfirm = nameOk && (!widget.hasImage || _models.isNotEmpty);
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 16,
-        bottom: MediaQuery.viewInsetsOf(context).bottom + 20,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.public, size: 20, color: scheme.primary),
-                const SizedBox(width: 8),
-                Text(
-                  '发布到公共库',
-                  style: context.texts.titleMedium!.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '发布后所有 Bot 用户可在公共库看到并使用此 Vibe(含原图与编码)。',
-              style: context.texts.labelSmall!.copyWith(
-                color: scheme.onSurfaceVariant,
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              '主名称',
-              style: context.texts.labelMedium!.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 6),
-            TextField(
-              controller: _nameCtl,
-              autofocus: true,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: '为这个 Vibe 起个名字',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            ParamSlider(
-              label: 'Strength 默认强度',
-              value: _strength,
-              divisions: 100,
-              onChanged: (v) => setState(() => _strength = v),
-            ),
-            const SizedBox(height: 4),
-            ParamSlider(
-              label: 'Info Extracted 默认信息提取',
-              value: _ie,
-              divisions: 100,
-              onChanged: (v) => setState(() => _ie = v),
-            ),
-            const SizedBox(height: 14),
-            if (widget.hasImage) ...[
-              Row(
-                children: [
-                  Text(
-                    '编码模型',
-                    style: context.texts.labelMedium!.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '必选 · 未缓存约 2 Anlas/个',
-                    style: context.texts.labelSmall!.copyWith(
-                      color: scheme.outline,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final (id, label) in _publishEncodeModels)
-                    FilterChip(
-                      label: Text(label),
-                      selected: _models.contains(id),
-                      onSelected: (v) => setState(
-                        () => v ? _models.add(id) : _models.remove(id),
-                      ),
-                      showCheckmark: true,
-                      checkmarkColor: scheme.onPrimary,
-                      selectedColor: scheme.primary,
-                      backgroundColor: scheme.surfaceContainerHigh,
-                      side: BorderSide.none,
-                      labelStyle: context.texts.labelMedium!.copyWith(
-                        color: _models.contains(id)
-                            ? scheme.onPrimary
-                            : scheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                ],
-              ),
-            ] else
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHigh.withValues(alpha: .5),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.info_outline, size: 16, color: scheme.outline),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '该 Vibe 无原图,将使用其自带编码直接发布。',
-                        style: context.texts.labelSmall!.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            const SizedBox(height: 18),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: Text(context.l10n.cancel),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: canConfirm
-                        ? () => Navigator.pop(context, (
-                            name: _nameCtl.text.trim(),
-                            strength: _strength,
-                            ie: _ie,
-                            models: _models.toList(),
-                          ))
-                        : null,
-                    icon: const Icon(Icons.publish, size: 18),
-                    label: Text(widget.hasImage ? '编码并发布' : '确认发布'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 单条 vibe 标签编辑 sheet:池内标签点选(FilterChip)+ 新建标签输入。
-/// pop 返回最终标签列表(null = 取消)。
 class _TagEditorSheet extends StatefulWidget {
   const _TagEditorSheet({
     required this.name,

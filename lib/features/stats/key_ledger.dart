@@ -6,10 +6,10 @@ import 'package:flutter/foundation.dart';
 import '../../core/store/atomic_file.dart';
 import '../../l10n/l10n.dart';
 
-/// 直连 Key 模式的本机记账。服务端只记 bot 用量,直连生成不经过后端,
+/// 直连账号的本机记账。
 /// 统计只能在本机落账:生成按天聚合(张数/免费张/点数),Vibe 编码与
 /// NAI 超分按笔记录。点数一律为估算值(与生成按钮的费用预估同一公式,
-/// 免费档为 0);bot 模式的用量由服务端记,这里不落。
+/// 免费档为 0)。
 class KeyDayAgg {
   KeyDayAgg({
     this.images = 0,
@@ -24,8 +24,7 @@ class KeyDayAgg {
   int pts;
 
   /// 其中 V5 的张数与点数。点数要单列 —— V5 扣点是 V4.5 的 1.5 倍,
-  /// 光看张数看不出真实消耗(与服务端 `/api/user/stats` 的 v5_calls/v5_points
-  /// 同一口径)。免费档那些张照样计进 [v5]:它问的是「出了几张 V5」。
+  /// 免费档的图片也计进 [v5]。
   int v5;
   int v5Pts;
 }

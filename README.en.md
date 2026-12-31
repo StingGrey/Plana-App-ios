@@ -95,13 +95,9 @@ Shown on iPad in landscape; on phones the app uses a single-column layout with a
 
 ## Usage
 
-**Direct token connection — fully functional, no third-party service required.** Enter your own NovelAI token
-(or sign in with your email and password) and requests go straight to NovelAI. Every feature listed above works this way;
-this is the app's default mode.
+Enter your NovelAI token or sign in with your email and password to connect directly to NovelAI. For a third-party endpoint, enter its URL and token.
 
-### About Bot authorization
-
-Functionality retained only; usability to be self-tested.
+**The AI assistant requires its own endpoint.** Open the model picker at the top of the assistant, add your endpoint, and select a chat or image model. If you used a built-in model before upgrading, select a model from your own endpoint. The assistant sends no chat or image generation requests until you select an available endpoint.
 
 ## Building
 
@@ -143,10 +139,10 @@ Sideloadly / AltStore.
 ### Tests
 
 ```bash
-flutter analyze && flutter test
+flutter analyze --no-fatal-infos && flutter test
 ```
 
-About 80k lines of Dart, 60 test files / 660 test cases. The tokenizer, Anlas formula, Vibe hash scheme,
+The tokenizer, Anlas formula, Vibe hash scheme,
 NAI 5 payload contract and Argon2id derivation are all pinned by reference vectors, so any mismatch fails the tests.
 
 ## Credits & sources

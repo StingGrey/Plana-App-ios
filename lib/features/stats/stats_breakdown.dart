@@ -1,13 +1,7 @@
 import 'package:flutter/foundation.dart' show immutable;
 
-import '../../core/net/backend_client.dart' show CallRecord;
 import '../generate/models.dart' show modelName;
-import 'day_detail_page.dart' show modelLabel;
 import 'key_ledger.dart';
-
-/// 统计页「明细分析」那几张卡的数据层:把 Bot 逐笔(`/api/user/stats/calls`)和
-/// Key 本机逐笔([KeyGen])统一成 [UsageRecord],再聚合成 [UsageBreakdown]。
-/// 纯计算、不碰 UI,方便单测钉住口径。
 
 /// 一张图的用量记录。
 class UsageRecord {
@@ -21,18 +15,6 @@ class UsageRecord {
     this.img2img = false,
     this.charRefs = 0,
   });
-
-  /// Bot 逐笔。模型是服务端 id(`nai-diffusion-4-5-full`),转成展示名再归类。
-  factory UsageRecord.fromCall(CallRecord c) => UsageRecord(
-    time: c.time?.toLocal(),
-    width: c.width,
-    height: c.height,
-    steps: c.steps,
-    model: c.model.isEmpty ? '' : modelName(modelLabel(c.model)),
-    pts: c.anlas,
-    img2img: c.img2img,
-    charRefs: c.charRefs,
-  );
 
   /// Key 本机逐笔。模型已是展示名(`NAI 4.5 Full`)。
   factory UsageRecord.fromKeyGen(KeyGen g) => UsageRecord(
@@ -54,7 +36,7 @@ class UsageRecord {
   /// 该张扣的点数;0 = 免费档。
   final int pts;
 
-  /// 图生图 / 重绘(Bot 的 i2i,Key 的 inpaint)。
+  /// 图生图或重绘。
   final bool img2img;
   final int charRefs;
 }
@@ -232,7 +214,7 @@ class UsageBreakdown {
 
 /// 一份逐笔样本 + 它是否不全。
 ///
-/// Bot 的逐笔端点一次最多给 [kBotCallsCap] 条;Key 本机只留最近
+/// 本机只留最近
 /// [KeyLedgerStore.maxGens] 条明细。不全时卡片上要注明「只统计了其中 N 张」,
 /// 不能装作是整段的分布。
 class UsageSample {
@@ -241,9 +223,6 @@ class UsageSample {
   final UsageBreakdown breakdown;
   final bool truncated;
 }
-
-/// 服务端 `/api/user/stats/calls` 单次上限。
-const kBotCallsCap = 1000;
 
 /// 时间窗(左闭右开,本地时区)。
 typedef StatsWindow = ({DateTime start, DateTime end});
@@ -491,8 +470,7 @@ List<StatsBucket> elapsedDaysOf(
 
 // ── 一段时间的用量 ────────────────
 
-/// 一段时间的用量:合计、逐日、逐小时、分布样本。Bot 由逐笔汇总,Key 由本机
-/// 账本汇总;统计页各卡只认这一份。
+/// 从本机账本汇总一段时间内的用量。
 class WindowUsage {
   const WindowUsage({
     required this.images,
@@ -521,45 +499,6 @@ class WindowUsage {
 
   /// 点数去向(仅 Key:生成 / Vibe 编码 / 超分)。
   final ({int gen, int vibe, int ups})? spend;
-
-  /// Bot 逐笔。V5 按模型 id 认(`nai-diffusion-5-*`),与 [modelLabel] 同一判法。
-  factory WindowUsage.fromCalls(
-    List<CallRecord> calls, {
-    bool truncated = false,
-  }) {
-    var pts = 0, free = 0, v5 = 0, v5Pts = 0;
-    final byDay = <String, (int, int)>{};
-    final byHour = List<(int, int)>.filled(24, (0, 0));
-    for (final c in calls) {
-      final p = c.anlas > 0 ? c.anlas : 0;
-      pts += p;
-      if (p == 0) free++;
-      if (c.model.toLowerCase().startsWith('nai-diffusion-5')) {
-        v5++;
-        v5Pts += p;
-      }
-      final t = c.time?.toLocal();
-      if (t == null) continue;
-      final k = KeyLedgerStore.dayKey(t);
-      final (di, dp) = byDay[k] ?? (0, 0);
-      byDay[k] = (di + 1, dp + p);
-      final (hi, hp) = byHour[t.hour];
-      byHour[t.hour] = (hi + 1, hp + p);
-    }
-    return WindowUsage(
-      images: calls.length,
-      pts: pts,
-      free: free,
-      v5: v5,
-      v5Pts: v5Pts,
-      byDay: byDay,
-      byHour: byHour,
-      sample: UsageSample(
-        UsageBreakdown.of(calls.map(UsageRecord.fromCall)),
-        truncated: truncated,
-      ),
-    );
-  }
 
   /// Key 本机账本。合计与逐日按天聚合算(覆盖全部留存的日子);逐小时只有
   /// 今天有现成的桶,别的日子拿逐笔明细凑(明细只留最近
@@ -643,66 +582,6 @@ class WindowUsage {
       spend: (gen: genPts, vibe: vibe, ups: ups),
     );
   }
-}
-
-/// 按时间窗拉一批逐笔。
-typedef CallsFetch = Future<List<CallRecord>> Function(
-  DateTime from,
-  DateTime to,
-);
-
-/// 把一段时间的逐笔拉全。
-///
-/// 服务端一次最多回 [cap] 条:拿满了就把这段对半拆开重拉,直到每片都没拿满;
-/// 拆到只剩一天还满,就照收并标 truncated(一天一千张,不大可能)。超过两个月
-/// 的段先按自然月切好再拉,免得先白拉一千条;各片最多 [parallel] 个同时拉。
-Future<({List<CallRecord> calls, bool truncated})> fetchAllCalls(
-  CallsFetch fetch,
-  StatsWindow w, {
-  int cap = kBotCallsCap,
-  int parallel = 3,
-}) async {
-  final pieces = <StatsWindow>[];
-  if (daysBetween(w.start, w.end) > 62) {
-    var m = w.start;
-    while (m.isBefore(w.end)) {
-      final next = DateTime(m.year, m.month + 1);
-      final to = next.isAfter(w.end) ? w.end : next;
-      pieces.add((start: m, end: to));
-      m = to;
-    }
-  } else {
-    pieces.add(w);
-  }
-
-  var truncated = false;
-  Future<List<CallRecord>> one(StatsWindow p) async {
-    final got = await fetch(p.start, p.end);
-    if (got.length < cap) return got;
-    final n = daysBetween(p.start, p.end);
-    if (n <= 1) {
-      truncated = true;
-      return got;
-    }
-    final mid = addDays(p.start, n ~/ 2);
-    final a = await one((start: p.start, end: mid));
-    final b = await one((start: mid, end: p.end));
-    return [...a, ...b];
-  }
-
-  final results = List<List<CallRecord>>.filled(pieces.length, const []);
-  var next = 0;
-  Future<void> worker() async {
-    while (next < pieces.length) {
-      final i = next++;
-      results[i] = await one(pieces[i]);
-    }
-  }
-
-  await Future.wait([
-    for (var k = 0; k < parallel && k < pieces.length; k++) worker(),
-  ]);
-  return (calls: [for (final r in results) ...r], truncated: truncated);
 }
 
 /// 本期 vs 上期同期。[prev] 为 null = 拿不到可比的数(不画变化)。

@@ -2,16 +2,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/live_progress/live_progress.dart';
-import '../../core/net/backend_client.dart';
+import '../inspiration/tag_library.dart';
 import '../../core/net/google_drive.dart';
 import '../../core/store/storage_stats.dart' show fmtBytes;
 import '../../core/util/friendly_error.dart';
 import '../../l10n/l10n.dart';
-import '../inspiration/tag_cloud_backup.dart';
-import '../inspiration/tag_library.dart';
-import '../inspiration/tag_models.dart';
-import '../vibe_library/vibe_cloud_sync.dart';
-import '../vibe_library/vibe_library.dart';
 import 'drive_backup.dart';
 import 'drive_crypto.dart';
 import 'drive_vault.dart';
@@ -20,7 +15,7 @@ import 'drive_vault.dart';
 class CloudJobState {
   const CloudJobState({this.kind, this.progress = '', this.result});
 
-  /// backup | restore | drive-backup | drive-restore;null = 空闲。
+  /// drive-backup | drive-restore;null = 空闲。
   final String? kind;
 
   /// 整体百分比(「42%」);空 = 还算不出来。
@@ -32,14 +27,6 @@ class CloudJobState {
   bool get busy => kind != null;
 }
 
-/// 灵感库备份前从云端拉好的那份(恢复用)。
-typedef CloudTagBackup = ({
-  Map<String, dynamic> categories,
-  Map<String, dynamic>? custom,
-  Map<String, dynamic>? pools,
-  List<dynamic>? codexFavorites,
-});
-
 final cloudJobProvider = NotifierProvider<CloudJob, CloudJobState>(
   CloudJob.new,
 );
@@ -49,8 +36,6 @@ final cloudJobProvider = NotifierProvider<CloudJob, CloudJobState>(
 class CloudJob extends Notifier<CloudJobState> {
   @override
   CloudJobState build() => const CloudJobState();
-
-  BackendClient get _client => ref.read(backendClientProvider);
 
   DateTime _notifiedAt = DateTime(0);
 
@@ -64,229 +49,103 @@ class CloudJob extends Notifier<CloudJobState> {
     if (state.result != null) state = CloudJobState(kind: state.kind);
   }
 
-  Future<void> backup(
-    String sessionId, {
-    required bool inspiration,
-    required bool vibes,
-  }) => _run('backup', '正在备份到云端', '备份', (done, failed) async {
-    if (vibes) {
-      final vibeList = await ref.read(vibeLibraryProvider.future);
-      _weights['推送 Vibe'] = [
-        for (final e in vibeList)
-          if (e.needsPush) e.sizeBytes,
-      ].fold(0, (a, b) => a + b);
-    }
-    if (inspiration) {
-      try {
-        var bytes = (0, 0);
-        final r = await ref
-            .read(tagCloudBackupProvider)
-            .upload(
-              sessionId,
-              onBytes: (d, t) {
-                bytes = (d, t);
-                _weights['上传预览'] = t;
-              },
-              onProgress: (label, d, t) => _report(
-                label,
-                d,
-                t,
-                bytesDone: label == '上传预览' ? bytes.$1 : 0,
-                bytesTotal: label == '上传预览' ? bytes.$2 : 0,
-              ),
-            );
-        await _log(
-          sessionId,
-          'backup',
-          r.entries,
-          'tag-manager 备份 ${_countLine()}',
-        );
-        final pics = [
-          if (r.uploaded > 0) '预览上传 ${r.uploaded}',
-          if (r.failed > 0)
-            r.quotaFull ? '${r.failed} 张预览超出云端额度' : '${r.failed} 张预览没传上',
-        ].join('、');
-        (r.failed > 0 ? failed : done).add(
-          '灵感库 ${r.entries} 条${pics.isEmpty ? '' : ' · $pics'}',
-        );
-      } catch (e) {
-        failed.add('灵感库失败:${_errText(e)}');
-      }
-    }
-    if (vibes) {
-      try {
-        final r = await ref
-            .read(vibeCloudSyncProvider)
-            .pushAll(onProgress: (d, t) => _report('推送 Vibe', d, t));
-        final text = _vibeText(r.pushed, 0, r.skipped, r.failed, '上传');
-        await _log(sessionId, 'backup', r.pushed, text);
-        (r.failed > 0 ? failed : done).add('Vibe $text');
-      } catch (e) {
-        failed.add('Vibe 失败:${_errText(e)}');
-      }
-    }
-  });
-
-  Future<void> restore(
-    String sessionId, {
-    CloudTagBackup? inspiration,
-    int inspirationCount = 0,
-    required bool vibes,
-    int vibeCount = 0,
-  }) => _run('restore', '正在从云端恢复', '恢复', (done, failed) async {
-    if (inspiration != null) {
-      _weights['恢复预览'] = TagLibrary.previewRefCount(
-        inspiration.categories,
-        custom: inspiration.custom,
-      );
-    }
-    if (vibes) _weights['拉取 Vibe'] = vibeCount;
-    if (inspiration != null) {
-      _report('恢复灵感库', 0, 0);
-      try {
-        final r = await ref
-            .read(tagCloudBackupProvider)
-            .restore(inspiration, onProgress: _report);
-        final detail = _detailLine({
-          for (final e in r.stat.entries)
-            e.key: '+${e.value.added}/✎${e.value.updated}',
-        });
-        await _log(
-          sessionId,
-          'restore',
-          inspirationCount,
-          'tag-manager 恢复 $detail',
-        );
-        final added = r.stat.values.fold(0, (a, s) => a + s.added);
-        final updated = r.stat.values.fold(0, (a, s) => a + s.updated);
-        done.add('灵感库 新增 $added、覆盖 $updated');
-      } catch (e) {
-        failed.add('灵感库失败:${_errText(e)}');
-      }
-    }
-    if (vibes) {
-      try {
-        final r = await ref
-            .read(vibeCloudSyncProvider)
-            .restoreAll(onProgress: (d, t) => _report('拉取 Vibe', d, t));
-        final text = _vibeText(
-          0,
-          r.added,
-          r.skipped,
-          r.failed,
-          '',
-          updated: r.updated,
-        );
-        await _log(sessionId, 'restore', r.added + r.updated, text);
-        (r.failed > 0 ? failed : done).add('Vibe $text');
-      } catch (e) {
-        failed.add('Vibe 失败:${_errText(e)}');
-      }
-    }
-  });
-
   /// 备份到 Google 云端硬盘([plan] 是选内容前比对好的)。
   Future<void> driveBackup(
     DriveBackupPlan plan, {
     required bool inspiration,
     required bool vibes,
     bool overwrite = false,
-  }) => _run(
-    'drive-backup',
-    l10nNow.backingUpToDrive,
-    l10nNow.backup,
-    (done, failed) async {
-      final l = l10nNow;
-      if (inspiration) {
-        _weights[l.driveStageUploadPreviews] = plan.previewBytes;
-      }
-      if (vibes) _weights[l.driveStageUploadVibes] = plan.vibeBytes;
-      final r = await ref
-          .read(driveBackupProvider)
-          .backup(
-            plan,
-            inspiration: inspiration,
-            vibes: vibes,
-            overwrite: overwrite,
-            onProgress: (label, d, t, bd, bt) =>
-                _report(label, d, t, bytesDone: bd, bytesTotal: bt),
-          );
-      if (inspiration) {
-        final pics = [
-          if (r.previews > 0) l.previewsUploadedN(r.previews),
-          if (r.receivedEntries > 0)
-            l.importedWith(l.itemsN(r.receivedEntries)),
-          if (r.previewsFailed > 0) l.previewsFailedN(r.previewsFailed),
-        ].join(' · ');
-        (r.previewsFailed > 0 ? failed : done).add(
-          '${l.inspirationLibrary} ${l.itemsN(r.entries)}'
-          '${pics.isEmpty ? '' : ' · $pics'}',
+  }) => _run('drive-backup', l10nNow.backingUpToDrive, l10nNow.backup, (
+    done,
+    failed,
+  ) async {
+    final l = l10nNow;
+    if (inspiration) {
+      _weights[l.driveStageUploadPreviews] = plan.previewBytes;
+    }
+    if (vibes) _weights[l.driveStageUploadVibes] = plan.vibeBytes;
+    final r = await ref
+        .read(driveBackupProvider)
+        .backup(
+          plan,
+          inspiration: inspiration,
+          vibes: vibes,
+          overwrite: overwrite,
+          onProgress: (label, d, t, bd, bt) =>
+              _report(label, d, t, bytesDone: bd, bytesTotal: bt),
         );
-      }
-      if (vibes) {
-        final skipped = (plan.vibes.length - r.vibes - r.vibesFailed).clamp(
-          0,
-          plan.vibes.length,
-        );
-        final text = _vibeText(r.vibes, 0, skipped, r.vibesFailed, l.backup);
-        final summary = [
-          if (r.receivedVibes == 0 || skipped + r.vibes > 0) text,
-          if (r.receivedVibes > 0) l.importedWith(l.itemsN(r.receivedVibes)),
-        ].join(' · ');
-        (r.vibesFailed > 0 ? failed : done).add('Vibe $summary');
-      }
-    },
-  );
+    if (inspiration) {
+      final pics = [
+        if (r.previews > 0) l.previewsUploadedN(r.previews),
+        if (r.receivedEntries > 0) l.importedWith(l.itemsN(r.receivedEntries)),
+        if (r.previewsFailed > 0) l.previewsFailedN(r.previewsFailed),
+      ].join(' · ');
+      (r.previewsFailed > 0 ? failed : done).add(
+        '${l.inspirationLibrary} ${l.itemsN(r.entries)}'
+        '${pics.isEmpty ? '' : ' · $pics'}',
+      );
+    }
+    if (vibes) {
+      final skipped = (plan.vibes.length - r.vibes - r.vibesFailed).clamp(
+        0,
+        plan.vibes.length,
+      );
+      final text = _vibeText(r.vibes, 0, skipped, r.vibesFailed, l.backup);
+      final summary = [
+        if (r.receivedVibes == 0 || skipped + r.vibes > 0) text,
+        if (r.receivedVibes > 0) l.importedWith(l.itemsN(r.receivedVibes)),
+      ].join(' · ');
+      (r.vibesFailed > 0 ? failed : done).add('Vibe $summary');
+    }
+  });
 
   /// 从 Google 云端硬盘恢复最新那份备份。
   Future<void> driveRestore(
     DriveSnapshot snap, {
     required bool inspiration,
     required bool vibes,
-  }) => _run(
-    'drive-restore',
-    l10nNow.restoringFromDrive,
-    l10nNow.restore,
-    (done, failed) async {
-      final l = l10nNow;
-      if (snap.inspiration case final j? when inspiration) {
-        _weights[l.driveStageRestorePreviews] = TagLibrary.previewRefCount(
-          j['categories'] is Map<String, dynamic>
-              ? j['categories'] as Map<String, dynamic>
-              : const {},
-          custom: j['custom'] is Map<String, dynamic>
-              ? j['custom'] as Map<String, dynamic>
-              : null,
+  }) => _run('drive-restore', l10nNow.restoringFromDrive, l10nNow.restore, (
+    done,
+    failed,
+  ) async {
+    final l = l10nNow;
+    if (snap.inspiration case final j? when inspiration) {
+      _weights[l.driveStageRestorePreviews] = TagLibrary.previewRefCount(
+        j['categories'] is Map<String, dynamic>
+            ? j['categories'] as Map<String, dynamic>
+            : const {},
+        custom: j['custom'] is Map<String, dynamic>
+            ? j['custom'] as Map<String, dynamic>
+            : null,
+      );
+    }
+    if (vibes) _weights[l.driveStageRestoreVibes] = snap.vibes.length;
+    _report(l.driveRestoring, 0, 0);
+    final r = await ref
+        .read(driveBackupProvider)
+        .restore(
+          snap,
+          inspiration: inspiration,
+          vibes: vibes,
+          onProgress: _report,
         );
+    if (r.stat case final stat?) {
+      final added = stat.values.fold(0, (a, s) => a + s.added);
+      final updated = stat.values.fold(0, (a, s) => a + s.updated);
+      done.add('${l.inspirationLibrary} ${l.addedUpdated(added, updated)}');
+    }
+    if (vibes) {
+      if (r.vibesFailed > 0) {
+        failed.add(
+          r.vibes > 0
+              ? l.vibeRestoredPartial(r.vibes, r.vibesFailed)
+              : l.vibeFailedN(r.vibesFailed),
+        );
+      } else {
+        done.add('Vibe ${l.itemsN(r.vibes)}');
       }
-      if (vibes) _weights[l.driveStageRestoreVibes] = snap.vibes.length;
-      _report(l.driveRestoring, 0, 0);
-      final r = await ref
-          .read(driveBackupProvider)
-          .restore(
-            snap,
-            inspiration: inspiration,
-            vibes: vibes,
-            onProgress: _report,
-          );
-      if (r.stat case final stat?) {
-        final added = stat.values.fold(0, (a, s) => a + s.added);
-        final updated = stat.values.fold(0, (a, s) => a + s.updated);
-        done.add('${l.inspirationLibrary} ${l.addedUpdated(added, updated)}');
-      }
-      if (vibes) {
-        if (r.vibesFailed > 0) {
-          failed.add(
-            r.vibes > 0
-                ? l.vibeRestoredPartial(r.vibes, r.vibesFailed)
-                : l.vibeFailedN(r.vibesFailed),
-          );
-        } else {
-          done.add('Vibe ${l.itemsN(r.vibes)}');
-        }
-      }
-    },
-  );
+    }
+  });
 
   Future<void> _run(
     String kind,
@@ -367,18 +226,8 @@ class CloudJob extends Notifier<CloudJobState> {
     );
   }
 
-  Future<void> _log(String sid, String action, int count, String detail) =>
-      _client.recordBackupLog(
-        sessionId: sid,
-        device: 'Plana App',
-        action: action,
-        count: count,
-        detail: detail,
-      );
-
   static String _errText(Object e) => switch (e) {
     VaultProblem() => vaultErrorText(e),
-    BackendException(:final message) ||
     DriveException(:final message) ||
     FormatException(:final message) => message,
     _ => friendlyError(e),
@@ -401,23 +250,5 @@ class CloudJob extends Notifier<CloudJobState> {
       if (failed > 0) l.countFailed(failed),
     ].join(', ');
     return s.isEmpty ? l.upToDate : s;
-  }
-
-  /// 内置四类(含改名)+ 自定义类别。
-  List<TagCategoryDef> _defs() => [
-    for (final d in kTagCategoryDefs) tagCategoryDef(d.key),
-    ...?ref.read(tagLibraryProvider).value?.customDefs,
-  ];
-
-  String _detailLine(Map<TagCategory, String> parts) => [
-    for (final d in _defs())
-      if (parts[d.key] case final String s) '${d.label} $s',
-  ].join(' · ');
-
-  String _countLine() {
-    final s = ref.read(tagLibraryProvider).value;
-    return _detailLine({
-      for (final d in _defs()) d.key: '${s?.of(d.key).length ?? 0}',
-    });
   }
 }

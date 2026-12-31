@@ -12,7 +12,6 @@ import 'agent_chars.dart';
 import 'canvas_state.dart';
 import 'char_position.dart';
 import 'gen_modules.dart';
-import 'lora_triggers.dart' show removeLoraTriggersFromPrompt;
 import 'models.dart';
 import 'nai_request.dart' show naiModelId;
 import 'prompt_sections.dart';
@@ -23,7 +22,7 @@ final generateProvider = NotifierProvider<GenerateNotifier, GenerateState>(
 );
 
 /// token 读数唯一的角色口径,规则见 [countedCharacters]:模块不可见
-/// (anima 等)时整组不计,免得计数自己变大。
+/// 时整组不计。
 final countedCharactersProvider = Provider<List<CharacterPrompt>>((ref) {
   final (chars, model) = ref.watch(
     generateProvider.select((s) => (s.characters, s.params.model)),
@@ -534,215 +533,6 @@ class GenerateNotifier extends Notifier<GenerateState> {
   void restoreCharRefs(List<CharRefItem> refs) =>
       state = state.copyWith(charRefs: refs);
 
-  // ---- 风格参考(krea 专属) ----
-
-  /// 加一张参考图。**满了就丢弃**(而不是顶掉已有的):用户一次选多张时,
-  /// 先来的那几张才是他先挑中的。返回新条目 id;满员时返回空串。
-  String addKreaStyleRef({
-    required Uint8List image,
-    required String name,
-    String? imageHash,
-  }) {
-    if (state.kreaStyleRefs.length >= kMaxKreaStyleRefs) return '';
-    final id = _newId();
-    state = state.copyWith(
-      kreaStyleRefs: [
-        ...state.kreaStyleRefs,
-        KreaStyleRefItem(
-          id: id,
-          name: name,
-          image: image,
-          imageHash: imageHash,
-        ),
-      ],
-    );
-    openPanel(Panel.kreaStyleRef);
-    return id;
-  }
-
-  void setKreaStyleRefEnabled(String id, bool enabled) {
-    state = state.copyWith(
-      kreaStyleRefs: [
-        for (final r in state.kreaStyleRefs)
-          if (r.id == id) r.copyWith(enabled: enabled) else r,
-      ],
-    );
-  }
-
-  void removeKreaStyleRef(String id) {
-    state = state.copyWith(
-      kreaStyleRefs: state.kreaStyleRefs.where((r) => r.id != id).toList(),
-    );
-  }
-
-  /// 参考强度(全局一份,所有参考图共用)。
-  void setKreaStyleRefWeight(double v) => state = state.copyWith(
-    kreaStyleRefWeight: v.clamp(0.0, kKreaStyleRefWeightMax),
-  );
-
-  // ---- LoRA(anima / krea 共用) ----
-  /// LoRA 管理器「确认挂载」:按选中卡整体替换挂载列表。
-  /// 已挂条目保留用户调过的 weight/enabled(注册表字段刷新),新条目用推荐值;
-  /// 超出上限截断,返回实际挂载数供调用方提示。
-  int applyLoraSelection(List<ActiveLora> picked) {
-    final byName = {for (final l in state.loras) l.name: l};
-    final next = <ActiveLora>[];
-    for (final p in picked) {
-      if (next.length >= kMaxActiveLoras) break;
-      final old = byName[p.name];
-      next.add(
-        old == null
-            ? p
-            : p.copyWith(
-                weight: old.weight,
-                enabled: old.enabled,
-                clipWeight: old.clipWeight,
-              ),
-      );
-    }
-    state = state.copyWith(loras: next);
-    if (next.isNotEmpty) openPanel(Panel.lora);
-    return next.length;
-  }
-
-  /// 应用 LoRA 堆:整组替换挂载列表,权重 / CLIP / 启停按堆里的来。
-  /// 下载中 / 下载失败的占位条留在前面;超出上限截断。
-  void applyLoraStack(List<ActiveLora> loras) {
-    final next = [
-      ...state.loras.where((l) => l.pending != null),
-      ...loras,
-    ].take(kMaxActiveLoras).toList();
-    state = state.copyWith(loras: next);
-    if (next.isNotEmpty) openPanel(Panel.lora);
-  }
-
-  void updateLora(
-    String name, {
-    double? weight,
-    bool? enabled,
-    double? clipWeight,
-    bool clearClipWeight = false,
-  }) {
-    state = state.copyWith(
-      loras: [
-        for (final l in state.loras)
-          if (l.name == name)
-            l.copyWith(
-              weight: weight,
-              enabled: enabled,
-              clipWeight: clipWeight,
-              clearClipWeight: clearClipWeight,
-            )
-          else
-            l,
-      ],
-    );
-  }
-
-  /// 占位条转正:按占位 name 找到那条,原地换成装好的真条目。
-  ///
-  /// 位置不动(用户已经在心里给它排好序了),并保留下载期间他改过的权重/启停;
-  /// 同一个 LoRA 已经从别处挂上了就把占位的撤掉,不留两条。
-  ///
-  /// **占位条不在了就什么都不做**(返回 false,调用方只报「已下载」)——
-  /// 那意味着用户在下载期间把它移除了,或者中途载入了别的工作区/快照。
-  /// 这两种情况下他手上的配置里都没有这一条,下载完再塞回去就是个幽灵改动:
-  /// 明明点了移除,过几分钟它自己又回来了。装好的本体在库里,要用去挂载即可。
-  ///
-  /// 占位条在哪张画布、挂着还是收在 [GenerateState.loraMem] 里都找得到,
-  /// 每一处都转正:下载途中切了画布或底模,切回来时已经是装好的样子。
-  bool promotePendingLora(String placeholder, ActiveLora real) {
-    List<ActiveLora>? promote(List<ActiveLora> list) {
-      final idx = list.indexWhere((l) => l.name == placeholder);
-      if (idx < 0) return null;
-      final old = list[idx];
-      final dup = list.any((l) => l.name == real.name);
-      return [
-        for (var i = 0; i < list.length; i++)
-          if (i != idx)
-            list[i]
-          else if (!dup)
-            real.copyWith(
-              weight: old.weight,
-              enabled: old.enabled,
-              clipWeight: old.clipWeight,
-            ),
-      ];
-    }
-
-    return _updateLoraLists(promote);
-  }
-
-  /// 占位条下载失败:标红并停用,留在原地等用户处理(移除或重新导入)。
-  void markLoraFailed(String placeholder, String reason) {
-    _updateLoraLists((list) {
-      if (!list.any((l) => l.name == placeholder)) return null;
-      return [
-        for (final l in list)
-          if (l.name == placeholder)
-            l.copyWith(
-              enabled: false,
-              pending: LoraPending(
-                versionId: l.pending?.versionId ?? 0,
-                failed: reason,
-              ),
-            )
-          else
-            l,
-      ];
-    });
-  }
-
-  /// 在每张画布挂着的和收起来的那几份([GenerateState.loraMem])里都改一遍。
-  /// [change] 返回 null = 这份里没有要改的。
-  bool _updateLoraLists(List<ActiveLora>? Function(List<ActiveLora>) change) =>
-      ref.read(canvasWorkspaceProvider.notifier).changeLoras(change);
-
-  void removeLora(String name) {
-    final victim = [
-      for (final l in state.loras)
-        if (l.name == name) l,
-    ];
-    final rest = state.loras.where((l) => l.name != name).toList();
-    state = state.copyWith(loras: rest);
-    // 删 LoRA 连带收走它在场的触发词;其他在架 LoRA(含暂禁用的)仍占用
-    // 的 tag 留下。setPrompts 顺带作废编辑器原文草稿(编辑器外改写语义)。
-    if (victim.isEmpty || victim.first.triggerWords.isEmpty) return;
-    final cleaned = removeLoraTriggersFromPrompt(
-      state.prompt,
-      victim.first.triggerWords,
-      keepTriggers: [for (final l in rest) l.triggerWords],
-    );
-    if (cleaned != state.prompt) setPrompts(positive: cleaned);
-  }
-
-  // ---- 重绘放大(anima 专属) ----
-  /// 局部更新 hires 配置。[steps] 除 0(跟随主步数)外钳进服务端可接受的
-  /// [kHiresStepsMin]~[kHiresStepsMax] —— 否则滑杆停在 2、后端按 4 跑,读数骗人。
-  /// 从关到开时顺手展开面板,和挂 LoRA / 选底图的手感一致。
-  void updateHires({
-    bool? enabled,
-    double? scale,
-    double? denoise,
-    int? steps,
-    bool? useModel,
-    HiresUpscaler? model,
-  }) {
-    final cur = state.params.hires;
-    final next = cur.copyWith(
-      enabled: enabled,
-      scale: scale,
-      denoise: denoise,
-      steps: steps == null || steps == 0
-          ? steps
-          : steps.clamp(kHiresStepsMin, kHiresStepsMax),
-      useModel: useModel,
-      model: model,
-    );
-    state = state.copyWith(params: state.params.copyWith(hires: next));
-    if (next.enabled && !cur.enabled) openPanel(Panel.hires);
-  }
-
   // ---- 图生图 ----
   /// 选定底图:存原图 + 自动把生成分辨率设成图片尺寸(64 对齐/像素封顶,调用方已算好)。
   void setImg2ImgImage({
@@ -864,7 +654,7 @@ class GenerateNotifier extends Notifier<GenerateState> {
         nextRawN == state.negativePromptRaw) {
       return;
     }
-    // 外头写进了新的主体正向(读图导入、AI 助手、LoRA 触发词…):主体停用着就
+    // 外头写进了新的主体正向(读图导入、AI 助手…):主体停用着就
     // 打开,不然写了等于白写
     final reopen =
         positive != null &&
@@ -1167,11 +957,6 @@ class GenerateNotifier extends Notifier<GenerateState> {
       state = reuseInputInto(state, input, modules, seed: seed, newId: _newId);
 
   /// 参数导入:按元数据回填生成参数(仅传入非空字段生效,copyWith 忽略 null)。
-  /// 元数据导入落地。只传要改的字段,null = 保持不动。
-  ///
-  /// NAI / Anima / Krea 是三套独立的采样参数(分别是 steps·cfg·sampler·
-  /// noiseSchedule / anima* / krea*),width/height/seed 三边共用 ——
-  /// 调用方按**当前模型**的类别决定传哪组。
   void applyImportedSettings({
     String? model,
     int? width,
@@ -1183,26 +968,10 @@ class GenerateNotifier extends Notifier<GenerateState> {
     String? sampler,
     String? noiseSchedule,
     String? seed,
-    int? animaSteps,
-    double? animaCfg,
-    String? animaSampler,
-    String? animaScheduler,
-    int? kreaSteps,
-    double? kreaCfg,
-    String? kreaSampler,
-    String? kreaScheduler,
   }) {
-    // 换档位时先把旧档那套收进记忆(与 setModel 同一套规矩)。**不**跟着取回
-    // 新档的:导入面板给了哪些字段就落哪些,没勾的项保持不动是这条路的本意。
-    // LoRA 换底模同 setModel:收起旧底模挂的,换上新底模上次挂的。
-    var cur = state.params;
-    var base = state;
-    if (model != null && model != cur.model) {
-      cur = cur.rememberModalSampling();
-      base = state.withLoraBaseOf(model);
-    }
+    final cur = state.params;
     final nextModel = model ?? cur.model;
-    state = base.copyWith(
+    state = state.copyWith(
       // 导入面板勾了模型这一项时也可能把槽位换小,同 setModel 一样收口。
       // 角色是在这之前落地的(导入面板先加角色再落设置),所以得在这儿再过一遍。
       characters: _capEnabled(state.characters, nextModel),
@@ -1218,14 +987,6 @@ class GenerateNotifier extends Notifier<GenerateState> {
         sampler: sampler,
         noiseSchedule: noiseSchedule,
         seed: seed,
-        animaSteps: animaSteps,
-        animaCfg: animaCfg,
-        animaSampler: animaSampler,
-        animaScheduler: animaScheduler,
-        kreaSteps: kreaSteps,
-        kreaCfg: kreaCfg,
-        kreaSampler: kreaSampler,
-        kreaScheduler: kreaScheduler,
       ),
     );
   }
@@ -1234,43 +995,20 @@ class GenerateNotifier extends Notifier<GenerateState> {
     params: state.params.copyWith(width: width, height: height),
   );
 
-  /// 切模型;Anima / Krea 的采样参数按档位存取:**这档调过就还原成调过的样子,
-  /// 没进过才套官方推荐配方**(见 [GenParams.modalMem])。
-  ///
-  /// 比 web 的 applyAnimaTier / applyKreaTier 多了「记住」这一步 —— 那边每次
-  /// 选中都无条件套默认值,于是回 NAI 转一圈再切回来、甚至在弹层里点一下当前
-  /// 这档,调好的步数/CFG 就没了。联动的初衷(切到慢档别还挂着蒸馏档的 12 步)
-  /// 由「没进过的档才套配方」保住。
-  ///
-  /// 换 LoRA 底模时按底模换挂载列表(见 [GenerateState.withLoraBaseOf]):上一个库
-  /// 的 LR 编号在新库里查无此条,留着发出去服务端会静默丢弃;收起来,切回这个
-  /// 底模时再挂回去(web prevLoraBaseRef 是直接清空)。NAI 归在 anima 那一侧,
-  /// 所以 NAI↔Anima 来回切不动列表,只有进出 Krea 才换。
+  /// 切换型号时重新校验角色上限和角色参考。
   void setModel(String model) {
-    // 收好旧档 → 换名 → 取回新档,顺序不能反(两步各自认 params.model)
-    final p = state.params
-        .rememberModalSampling()
-        .copyWith(model: model)
-        .recallModalSampling();
-    state = state
-        .withLoraBaseOf(model)
-        .copyWith(
-          params: p,
-          // 5 → 4/4.5 槽位从 32 掉到 6,超出的尾巴就地停用(见 [_capEnabled])
-          characters: _capEnabled(state.characters, model),
-          // 重绘态下切到 V5 等不支持重绘角色参考的模型:强制停用全部角色参考
-          charRefs: _crBlockedByInpaint(model) ? _charRefsDisabled() : null,
-        );
+    final p = state.params.copyWith(model: model);
+    state = state.copyWith(
+      params: p,
+      // 5 → 4/4.5 槽位从 32 掉到 6,超出的尾巴就地停用(见 [_capEnabled])
+      characters: _capEnabled(state.characters, model),
+      // 重绘态下切到 V5 等不支持重绘角色参考的模型:强制停用全部角色参考
+      charRefs: _crBlockedByInpaint(model) ? _charRefsDisabled() : null,
+    );
   }
 
   void setLoop(LoopCount l) =>
       state = state.copyWith(params: state.params.copyWith(loop: l));
-
-  /// 一次出几张(anima / krea)。夹在服务端上限内 —— 那边也会夹一遍,
-  /// 但界面上显示的必须是真会出的数。
-  void setBatchCount(int n) => state = state.copyWith(
-    params: state.params.copyWith(batchCount: n.clamp(1, kBatchMax)),
-  );
 
   // ---- 长按拖动排序(onReorderItem 语义:newIndex 已按移除后调整)----
 
@@ -1329,11 +1067,6 @@ class GenerateNotifier extends Notifier<GenerateState> {
   void reorderCharRefs(int oldIndex, int newIndex) => state = state.copyWith(
     charRefs: _reordered(state.charRefs, oldIndex, newIndex),
   );
-
-  void reorderKreaStyleRefs(int oldIndex, int newIndex) =>
-      state = state.copyWith(
-        kreaStyleRefs: _reordered(state.kreaStyleRefs, oldIndex, newIndex),
-      );
 
   void refreshAnlas() {
     // 占位:正式版调 NAI /user/subscription

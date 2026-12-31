@@ -519,7 +519,7 @@ class InfoNote extends StatelessWidget {
   }
 }
 
-/// 二级全屏页的路由(编辑器、令牌管理、LoRA 管理这类)。
+/// 二级全屏页的路由(编辑器、令牌管理这类)。
 ///
 /// **走主题的转场**(安卓上是左右滑动,见 `SlideBackPageTransitionsBuilder`)。原先是
 /// `PageRouteBuilder` + 竖向 shared-axis 转场,自己画的动画绕过了主题,于是同一个 app
@@ -598,7 +598,7 @@ class RefThumb extends StatelessWidget {
   }
 }
 
-/// 启用/停用开关(电源圆钮)—— Vibe / 角色参考 / LoRA / 重绘放大 共用
+/// 启用/停用开关(电源圆钮)—— Vibe / 角色参考 共用
 class RefEnableToggle extends StatelessWidget {
   const RefEnableToggle({
     super.key,

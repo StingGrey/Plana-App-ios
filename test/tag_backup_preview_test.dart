@@ -4,10 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-import 'package:plana_app/core/net/backend_client.dart';
-import 'package:plana_app/features/inspiration/tag_cloud_backup.dart';
+
 import 'package:plana_app/features/inspiration/tag_library.dart';
 import 'package:plana_app/features/inspiration/tag_models.dart';
 
@@ -134,47 +131,6 @@ void main() {
     expect(asked.first.$3, [keep.path]);
     expect(keep.existsSync(), isTrue);
     expect(s.poolOf(TagCategory.artist), ['厚涂', '水彩']);
-  });
-
-  test('云端剩余额度放不下要新传的预览:整次不传', () async {
-    final pic = File('${root.path}/big.jpg')..writeAsBytesSync([1, 2, 3, 4]);
-    final c = ProviderContainer(
-      overrides: [
-        tagLibraryProvider.overrideWith(
-          () => _Library([
-            TagEntry(
-              id: 'a1',
-              category: TagCategory.artist,
-              name: '水彩',
-              previews: [pic.path],
-            ),
-          ]),
-        ),
-        backendClientProvider.overrideWithValue(
-          BackendClient('https://plana.test'),
-        ),
-      ],
-    );
-    addTearDown(c.dispose);
-    final sent = <String>[];
-    final mock = MockClient((req) async {
-      sent.add('${req.method} ${req.url.path}');
-      final missing = (jsonDecode(req.body) as Map)['shas'];
-      return http.Response(
-        jsonEncode({'missing': missing, 'used': 10, 'quota': 12}),
-        200,
-        headers: {'content-type': 'application/json'},
-      );
-    });
-    expect(await c.read(tagCloudBackupProvider).localPreviewBytes(), 4);
-    await http.runWithClient(
-      () => expectLater(
-        c.read(tagCloudBackupProvider).upload('sid'),
-        throwsA(isA<BackendException>().having((e) => e.status, 'status', 413)),
-      ),
-      () => mock,
-    );
-    expect(sent, ['POST /api/user-tag-previews/check']);
   });
 
   test('备份带 base64 预览:落成本机文件,替换掉的旧本机图清理', () async {

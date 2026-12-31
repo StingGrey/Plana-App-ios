@@ -47,7 +47,6 @@ NaiFreeOn naiFreeOnPerKey({
 /// 图库的 NAI 超分、灵感页的标签预览打的是同一个账号、同一个限流桶。原先只有
 /// 生成之间排队,生成中点一次超分照样能撞 429。
 ///
-/// bot 线不走这里:那条打的是后端、花的是服务账号,并发由 `kMaxRunningBot` 管。
 class NaiGate {
   NaiGate(this._ref);
 

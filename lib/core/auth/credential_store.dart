@@ -7,10 +7,12 @@ import 'package:path_provider/path_provider.dart';
 import '../store/gen_settings.dart';
 import '../store/prefs_store.dart';
 import '../util/log.dart';
-import 'auth_mode.dart';
 import 'secure_storage.dart';
 
-/// 凭据(NAI Key、Bot 会话、助手自填接口)的读写出口。平时就是 Keystore 加密
+const _legacyModeKey = 'auth_mode';
+const _legacySessionKey = 'bot_session';
+
+/// 凭据(NAI Key、助手自填接口)的读写出口。平时就是 Keystore 加密
 /// 存储;这台机被证实留不住加密存储之后,改存支持目录里的 [fileName],不再回头。
 ///
 /// **为什么要这条退路**:flutter_secure_storage 冷启动解不开 Keystore 里的密钥时,
@@ -72,6 +74,34 @@ class CredentialStore extends FlutterSecureStorage {
     FlutterSecureStorage secure = kSecureStorage,
     bool? apple,
   }) async {
+    final store = await _open(prefs, root: root, secure: secure, apple: apple);
+    await store._discardLegacyAccess(prefs);
+    return store;
+  }
+
+  // 旧版会话可能存在于钥匙串或凭据文件中。只删除已退役的键，失败时下次启动重试。
+  Future<void> _discardLegacyAccess(PrefsStore prefs) async {
+    for (final key in const [_legacySessionKey, _legacyModeKey]) {
+      try {
+        if (_file?.get(key) != null) await _file!.delete(key: key);
+      } catch (_) {}
+      try {
+        await _secure.delete(key: key);
+      } catch (_) {}
+    }
+    try {
+      if (prefs.get(_legacyModeKey) != null) {
+        await prefs.delete(key: _legacyModeKey);
+      }
+    } catch (_) {}
+  }
+
+  static Future<CredentialStore> _open(
+    PrefsStore prefs, {
+    Directory? root,
+    required FlutterSecureStorage secure,
+    bool? apple,
+  }) async {
     try {
       final dir = root ?? await getApplicationSupportDirectory();
       final file = File('${dir.path}/$fileName');
@@ -94,7 +124,7 @@ class CredentialStore extends FlutterSecureStorage {
       }
       final confirmedWipe = mark != null
           ? (!unreadable ? seen != mark : keyBroken)
-          : notifyPrimedIn(prefs) && prefs.get(kAuthModeKey) == null;
+          : notifyPrimedIn(prefs) && prefs.get(_legacyModeKey) == null;
       final transientReadError = mark != null && unreadable && !keyBroken;
       if (!confirmedWipe &&
           !transientReadError &&
@@ -145,7 +175,10 @@ class CredentialStore extends FlutterSecureStorage {
     var lost = false;
     if (mark != null) {
       try {
-        final left = (await secure.readAll()).keys.where((k) => k != canaryKey);
+        final left = (await secure.readAll()).keys.where(
+          (k) =>
+              k != canaryKey && k != _legacyModeKey && k != _legacySessionKey,
+        );
         lost = left.isEmpty && notifyPrimedIn(prefs);
       } catch (_) {}
       if (lost) logi('[cred] Keychain 被清过,凭据需要重新填写');
@@ -164,6 +197,7 @@ class CredentialStore extends FlutterSecureStorage {
     try {
       final entries = (await PrefsStore.openFile(file)).snapshot();
       for (final e in entries.entries) {
+        if (e.key == _legacySessionKey || e.key == _legacyModeKey) continue;
         await secure.write(key: e.key, value: e.value);
       }
       await prefs.delete(key: backendKey);
@@ -221,14 +255,9 @@ class CredentialStore extends FlutterSecureStorage {
     }
 
     final toRescue = <MapEntry<String, String>>[];
-    String? rescuedAuthMode;
     if (all != null) {
       for (final e in all.entries) {
-        if (e.key == canaryKey) continue;
-        if (e.key == kAuthModeKey) {
-          rescuedAuthMode = e.value;
-          continue;
-        }
+        if (e.key == canaryKey || e.key == _legacySessionKey) continue;
         if (PrefsStore.migrateKeys.contains(e.key)) continue;
         toRescue.add(e);
       }
@@ -245,9 +274,6 @@ class CredentialStore extends FlutterSecureStorage {
       return CredentialStore._(secure, null);
     }
 
-    if (rescuedAuthMode != null && prefs.get(kAuthModeKey) == null) {
-      await prefs.write(key: kAuthModeKey, value: rescuedAuthMode);
-    }
     for (final e in toRescue) {
       await store.write(key: e.key, value: e.value);
     }
@@ -261,17 +287,8 @@ class CredentialStore extends FlutterSecureStorage {
         await secure.delete(key: e.key);
       } catch (_) {}
     }
-    if (rescuedAuthMode != null) {
-      try {
-        await secure.delete(key: kAuthModeKey);
-      } catch (_) {}
-    }
-
     final rescued = toRescue.length;
     final primed = notifyPrimedIn(prefs);
-    if (primed && prefs.get(kAuthModeKey) == null) {
-      await prefs.write(key: kAuthModeKey, value: AuthMode.token.name);
-    }
     logi('[cred] 加密存储${wiped ? '被清过' : '写不进去'},凭据改存本机文件(救回 $rescued 项)');
     return CredentialStore._(
       secure,

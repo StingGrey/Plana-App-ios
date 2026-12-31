@@ -11,8 +11,6 @@ import 'package:plana_app/features/assistant/domain/conversation.dart';
 import 'package:plana_app/features/generate/generate_state.dart';
 import 'package:plana_app/features/generate/models.dart';
 import 'package:plana_app/features/generate/state_codec.dart';
-import 'package:plana_app/features/inspiration/public_tags.dart';
-import 'package:plana_app/features/inspiration/tag_models.dart';
 
 GenerateNotifier _notifier() {
   final c = ProviderContainer(
@@ -127,32 +125,5 @@ void main() {
     expect(c.source, isNull, reason: '来源跟着条目换');
     expect(c.name, '初音');
     expect(c.positive, 'b');
-  });
-
-  test('预览优先用公共库的 http,公共库里没有才用条目自带的', () {
-    const fav = TagEntry(
-      id: 'l1',
-      category: TagCategory.character,
-      name: '初音',
-      publicId: 'miku',
-      previews: ['/local/miku.png'],
-    );
-    const local = TagEntry(
-      id: 'l2',
-      category: TagCategory.character,
-      name: '手写',
-      previews: ['/local/own.png'],
-    );
-    const pub = TagEntry(
-      id: 'pub_miku',
-      category: TagCategory.character,
-      name: '初音',
-      publicId: 'miku',
-      previews: ['https://example.com/miku.png'],
-    );
-    final map = publicPreviewsOf(const [pub]);
-    expect(tagPreviewOf(fav, map), 'https://example.com/miku.png');
-    expect(tagPreviewOf(local, map), '/local/own.png');
-    expect(tagPreviewOf(fav, publicPreviewsOf(null)), '/local/miku.png');
   });
 }

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:plana_app/core/auth/auth_mode.dart';
 import 'package:plana_app/core/store/app_stores.dart';
 import 'package:plana_app/core/theme/app_theme.dart';
 import 'package:plana_app/features/stats/gallery_stats_page.dart';
@@ -9,11 +8,6 @@ import 'package:plana_app/features/stats/key_ledger.dart';
 import 'package:plana_app/features/stats/stats_breakdown.dart';
 import 'package:plana_app/features/stats/stats_charts.dart';
 import 'package:plana_app/features/stats/stats_page.dart';
-
-class _KeyMode extends AuthModeNotifier {
-  @override
-  Future<AuthMode?> build() async => AuthMode.token;
-}
 
 /// 统计主页 / 图库分析的冒烟测试:手机与平板宽度、切范围、切口径、点柱子,
 /// 全程不该有布局异常(溢出、无界约束)。数字口径另见 stats_breakdown_test。
@@ -45,10 +39,7 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          appStoresProvider.overrideWithValue(seeded()),
-          authModeProvider.overrideWith(_KeyMode.new),
-        ],
+        overrides: [appStoresProvider.overrideWithValue(seeded())],
         child: MaterialApp(theme: AppTheme.light(), home: page),
       ),
     );
@@ -67,12 +58,6 @@ void main() {
   ]) {
     testWidgets('统计主页($name):Key 数据切范围、切口径、点柱子', (tester) async {
       await pumpPage(tester, const StatsPage(), size);
-      // 首次进来按当前接入方式;测试里 auth 是异步的,手动切到 Key
-      await tester.tap(find.text('Bot'));
-      await settle(tester);
-      await tester.tap(find.text('直连 Key').last);
-      await settle(tester);
-
       for (final r in ['日', '月', '年', '周']) {
         await tester.tap(find.text(r).first);
         await settle(tester);
@@ -103,6 +88,11 @@ void main() {
       // 年档点一根月柱 →「看这个月」翻到那个月
       await tester.tap(find.text('年').first);
       await settle(tester);
+      // 一月的上月属于去年，年视图会保留该时间锚点。
+      if (DateTime.now().month == 1) {
+        await tester.tap(find.text('回到今年'));
+        await settle(tester);
+      }
       expect(find.text('回到今年'), findsNothing);
       final yearChart = find.byType(BarTrend).first;
       final box = tester.getRect(yearChart);

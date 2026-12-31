@@ -9,7 +9,6 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plana_app/features/gallery/upscale_model.dart';
 import 'package:plana_app/features/generate/auto_text.dart';
-import 'package:plana_app/features/generate/bot_request.dart';
 import 'package:plana_app/features/generate/gen_modules.dart'
     show retargetModel;
 import 'package:plana_app/features/generate/models.dart';
@@ -782,21 +781,6 @@ low contrast, simple background''';
     test('Max 档发,数值倍率不发', () {
       expect(direct(true)['upscaled_enhance'], isTrue);
       expect(direct(false).containsKey('upscaled_enhance'), isFalse);
-    });
-
-    test('bot 线同口径', () {
-      final p = buildBotParams(
-        state(max: true),
-        seed: 1,
-        presetId: 'none',
-        img2img: (
-          image: 'AAAA',
-          strength: 0.5,
-          noise: 0,
-          upscaledEnhance: true,
-        ),
-      );
-      expect(p['upscaledEnhance'], isTrue);
     });
   });
 }

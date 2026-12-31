@@ -23,7 +23,6 @@ import 'package:plana_app/features/assistant/domain/turn_request.dart';
 import 'package:plana_app/features/assistant/domain/usage.dart';
 import 'package:plana_app/features/assistant/llm/http_provider.dart';
 import 'package:plana_app/features/assistant/llm/llm_provider.dart';
-import 'package:plana_app/features/assistant/llm/plana_channel_provider.dart';
 import 'package:plana_app/features/assistant/runtime/local_runtime.dart';
 import 'package:plana_app/features/assistant/runtime/prompt_assets.dart';
 import 'package:plana_app/features/assistant/usage_page.dart';
@@ -474,40 +473,6 @@ void main() {
         ]),
       );
       expect(u, isNull);
-    });
-
-    test('后端渠道把上游的 usage 原样转过来时也认', () async {
-      TokenUsage? got;
-      final c = MockClient.streaming(
-        (req, body) async => http.StreamedResponse(
-          Stream.value(
-            utf8.encode(
-              'event: final\ndata: ${jsonEncode({
-                'text': '好',
-                'usage': {
-                  'prompt_tokens': 900,
-                  'completion_tokens': 9,
-                  'prompt_tokens_details': {'cached_tokens': 768},
-                },
-              })}\n\n',
-            ),
-          ),
-          200,
-        ),
-      );
-      await PlanaChannelProvider(
-            baseUrl: 'http://b.test',
-            sessionId: '',
-            model: '',
-            imageModel: '',
-          )
-          .chat(
-            const LlmRequest(system: 's', messages: []),
-            client: c,
-            onUsage: (u) => got = u,
-          )
-          .drain<void>();
-      expect(got!.cacheRead, 768);
     });
   });
 

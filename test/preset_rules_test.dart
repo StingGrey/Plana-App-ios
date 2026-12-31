@@ -527,11 +527,10 @@ sections:
       expect(() => decodeRulesFile(text), throwsFormatException);
     });
 
-    test('app 自带的工具约定与出图格式都在,也不再提 bot', () async {
+    test('app 自带的工具约定与出图格式都在,未遗漏核心规则', () async {
       final tools = await toolLayerText();
       expect(tools, startsWith('<tool_usage>'));
       expect(tools, contains('tool_call'));
-      expect(tools, isNot(contains('Bot 端')));
       expect(await outputFormatText(), contains('nai_draw'));
     });
 

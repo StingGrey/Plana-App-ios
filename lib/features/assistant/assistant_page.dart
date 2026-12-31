@@ -223,11 +223,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage>
     final st = ref.watch(assistantProvider);
     // 选着图像模型就直接出图,和创作页那边的 NAI 模型、对话模型都不相干
     final drawing = ref.watch(assistantImageModelProvider) != null;
-    // 没有 Bot 授权也能用,但只能走免费模型或自定义接口:两样都没有就先挡住
-    final usable =
-        drawing ||
-        ref.watch(assistantBackendAvailableProvider) ||
-        ref.watch(assistantEndpointProvider) != null;
+    final usable = drawing || ref.watch(assistantEndpointProvider) != null;
     final supported =
         drawing ||
         assistantSupportsModel(
@@ -1251,11 +1247,6 @@ class _MessageListState extends State<_MessageList> {
 }
 
 /// 图片模型不支持时的门禁。
-///
-/// Anima / Krea 走的是服务端 Modal 那条,提示词体系与 NAI 完全不同(krea 吃的是
-/// 连贯自然语言),而助手这套预设、工具、`nai_draw` 围栏全是按 NAI 写的。以前
-/// 硬跑也能出东西,只是出来的提示词对那两个模型基本等于没写 —— 与其让人对着
-/// 一个看不出哪儿不对的结果琢磨,不如直接挡住。
 class _ModelGate extends ConsumerWidget {
   const _ModelGate({super.key});
 
@@ -1337,9 +1328,6 @@ class _BetaBadge extends StatelessWidget {
   }
 }
 
-/// 没有 Bot 授权、也没选自定义接口:这时发不出去。不放一个按下去就报错的空壳输入框,
-/// 给条出路 —— 选一个自己的模型接口。
-/// tab 常驻(不按登录态藏),门槛写在页里 —— tab 时有时无更迷惑。
 class _Gate extends StatelessWidget {
   const _Gate({super.key});
 
@@ -1370,7 +1358,7 @@ class _Gate extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Text(
-              context.l10n.builtinUnavailableBody,
+              context.l10n.endpointSetupHint,
               textAlign: TextAlign.center,
               style: context.texts.bodySmall!.copyWith(
                 color: scheme.onSurfaceVariant,

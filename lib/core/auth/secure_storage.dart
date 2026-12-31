@@ -5,7 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../util/log.dart';
 
-/// 全局唯一的加密存储**配置**(令牌 / bot 会话 / 后端地址 等设置共用)。
+/// 全局唯一的加密存储**配置**(令牌 / 自定义接口 等设置共用)。
 ///
 /// **任何读写点都必须用这个常量或下面的 provider,不要自己 `new` 一份。**
 /// 现在各处配置相同,看不出差别;但一旦给它加上 `AndroidOptions`
